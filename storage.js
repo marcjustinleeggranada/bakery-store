@@ -46,6 +46,15 @@ function pgStorage(url) {
   return {
     kind: 'postgres',
     async init() {
+      // The database can take a minute to become reachable (new database, or waking up), so keep trying.
+      for (let attempt = 1; ; attempt++) {
+        try { await pool.query('select 1'); break; }
+        catch (e) {
+          if (attempt >= 30) throw e;
+          console.log(`Database not reachable yet (${e.code || e.message}), retrying in 5s…`);
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+      }
       await pool.query('create table if not exists app_store (id int primary key, doc jsonb not null)');
       await pool.query('create table if not exists app_images (path text primary key, mime text not null, data bytea not null)');
     },
