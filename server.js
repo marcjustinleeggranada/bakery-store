@@ -1,0 +1,492 @@
+// Bakery ordering store — small Node.js server.
+// Run:  node server.js            (starts on http://localhost:3000)
+//       node server.js --reset-password   (prints a new admin password)
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const ROOT = __dirname;
+const DATA_DIR = path.join(ROOT, 'data');
+const DATA_FILE = path.join(DATA_DIR, 'store.json');
+const UPLOAD_DIR = path.join(ROOT, 'uploads');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const MAX_BODY = 12 * 1024 * 1024; // 12 MB (photos and QR codes are sent as base64)
+const DEFAULT_MESSENGER = 'https://www.facebook.com/ngmagbujos';
+const storage = require('./storage')({ dataFile: DATA_FILE, uploadDir: UPLOAD_DIR });
+
+// ---------- password helpers ----------
+function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(pw, salt, 64).toString('hex');
+  return { salt, hash };
+}
+function checkPassword(pw, admin) {
+  const { hash } = hashPassword(pw, admin.salt);
+  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(admin.hash, 'hex'));
+}
+function randomPassword() {
+  return crypto.randomBytes(6).toString('base64url');
+}
+
+// ---------- default data ----------
+// Pricing: a product is sold as a base pack (e.g. 4 pcs for 140) plus a price per extra piece.
+// Recipes are for ONE BATCH; batchYield = how many pieces one batch makes.
+// The ingredient check uses (amount ÷ batchYield) × pieces ordered.
+// Everything is in grams except eggs, graham crackers and marshmallows (pieces).
+// 1 egg yolk is counted as 1 egg (about 21 g of yolk).
+const DATA_VERSION = 3;
+
+function defaultIngredients() {
+  const ing = (id, name, unit = 'g') => ({ id, name, unit, stock: 0 });
+  return [
+    ing('apf', 'All-purpose flour'),
+    ing('bread_flour', 'Bread flour'),
+    ing('butter', 'Butter'),
+    ing('white_sugar', 'White sugar (granulated)'),
+    ing('brown_sugar', 'Light brown sugar'),
+    ing('icing_sugar', 'Icing sugar'),
+    ing('egg', 'Eggs', 'pcs'),
+    ing('milk', 'Milk'),
+    ing('vanilla', 'Vanilla extract'),
+    ing('salt', 'Salt'),
+    ing('cornstarch', 'Cornstarch'),
+    ing('baking_powder', 'Baking powder'),
+    ing('baking_soda', 'Baking soda'),
+    ing('yeast', 'Yeast'),
+    ing('cinnamon', 'Cinnamon'),
+    ing('oats', 'Oats'),
+    ing('dates', 'Dates'),
+    ing('chocolate', 'Chocolate'),
+    ing('dark_chocolate', 'Chocolate for melting'),
+    ing('cocoa', 'Cocoa powder'),
+    ing('canola_oil', 'Canola oil'),
+    ing('potato', 'Potato'),
+    ing('eden_cheese', 'Eden cheese'),
+    ing('graham', 'Graham crackers', 'pcs'),
+    ing('marshmallow', 'Marshmallows', 'pcs'),
+  ];
+}
+
+function defaultProducts() {
+  const r = (obj) => Object.entries(obj).map(([ingredientId, qty]) => ({ ingredientId, qty }));
+  return [
+    {
+      id: 'oatmeal', name: 'Oatmeal Cookies', available: true, image: '',
+      basePieces: 4, basePrice: 140, extraPrice: 35, batchYield: 8,
+      description: 'Chewy oatmeal cookies with chocolate, dates and a hint of cinnamon.',
+      // 1/2 c butter, 1/2 c brown + 1/4 c white sugar, 1 c flour, 1.5 c oats, 1/3 c chocolate and dates
+      recipe: r({ butter: 113, brown_sugar: 110, white_sugar: 50, egg: 1, vanilla: 4, apf: 120, cornstarch: 5, baking_powder: 2, salt: 0.5, cinnamon: 1.5, oats: 135, chocolate: 28, dates: 25 }),
+    },
+    {
+      id: 'smores', name: "S'mores Cookies", available: true, image: '',
+      basePieces: 4, basePrice: 140, extraPrice: 35, batchYield: 12,
+      description: 'Chocolate-loaded cookies with graham cracker and a toasted marshmallow.',
+      recipe: r({ apf: 190, baking_soda: 2.5, salt: 3, butter: 113.5, white_sugar: 50, brown_sugar: 123.5, vanilla: 4, egg: 1, chocolate: 170, graham: 12, marshmallow: 12 }),
+    },
+    {
+      id: 'brownies', name: 'Brownies', available: true, image: '',
+      basePieces: 4, basePrice: 140, extraPrice: 35, batchYield: 24,
+      description: 'Fudgy, extra-chocolatey brownies with melted chocolate and chocolate chunks.',
+      // 3 tbsp canola oil ≈ 42 g, 1.5 pinch salt ≈ 0.6 g
+      recipe: r({ butter: 250, dark_chocolate: 170, cocoa: 50, canola_oil: 42, egg: 4, brown_sugar: 200, icing_sugar: 150, vanilla: 4, apf: 120, salt: 0.6, chocolate: 150 }),
+    },
+    {
+      id: 'cheese_rolls', name: 'Cheese Rolls', available: true, image: '',
+      basePieces: 5, basePrice: 130, extraPrice: 30, batchYield: 12,
+      description: 'Soft potato-bread rolls filled with Eden cheese.',
+      // 30 g egg ≈ 0.6 egg
+      recipe: r({ bread_flour: 100, apf: 81, potato: 75, milk: 85, yeast: 3, white_sugar: 15, butter: 25, salt: 2.5, egg: 0.6, eden_cheese: 30 }),
+    },
+    {
+      id: 'choco_donut', name: 'Chocolate Donuts', available: true, image: '',
+      basePieces: 4, basePrice: 150, extraPrice: 30, batchYield: 24,
+      description: 'Fluffy donuts filled with rich chocolate cream.',
+      // filling + dough combined. 42 g + 63 g egg yolk = 5 yolks. Water not tracked.
+      recipe: r({ chocolate: 100, white_sugar: 150, cocoa: 45, cornstarch: 31.5, milk: 520, egg: 5, yeast: 10, bread_flour: 500, salt: 6, butter: 100 }),
+    },
+  ];
+}
+
+function defaultData() {
+  return {
+    version: DATA_VERSION,
+    settings: {
+      shopName: 'The Little Oven',
+      tagline: 'Cookies, brownies and soft breads, baked fresh for every order.',
+      currency: '₱',
+      messengerUrl: DEFAULT_MESSENGER,
+      payment: {
+        bank: { label: 'Bank transfer', accountName: '', accountNumber: '', qr: '' },
+        ewallet: { label: 'E-wallet (GCash / Maya)', accountName: '', accountNumber: '', qr: '' },
+      },
+    },
+    admin: null,
+    ingredients: defaultIngredients(),
+    products: defaultProducts(),
+    orders: [],
+    nextOrderNo: 1001,
+  };
+}
+
+// Price for a number of pieces: base pack price, plus each piece over the pack.
+function linePrice(p, pieces) {
+  if (pieces <= 0) return 0;
+  return p.basePrice + Math.max(0, pieces - p.basePieces) * p.extraPrice;
+}
+
+// ---------- persistence ----------
+let db;
+async function load() {
+  await storage.init();
+  db = await storage.loadDoc();
+  if (db) {
+    if (db.version === 2) {
+      // Real batch sizes confirmed by the seller.
+      const yields = Object.fromEntries(defaultProducts().map((p) => [p.id, p.batchYield]));
+      for (const p of db.products) if (yields[p.id]) p.batchYield = yields[p.id];
+      db.version = DATA_VERSION;
+    }
+    if ((db.version || 1) < DATA_VERSION) {
+      // Older placeholder menu: swap in the real menu and ingredient list, keep orders and settings.
+      db.ingredients = defaultIngredients();
+      db.products = defaultProducts();
+      db.version = DATA_VERSION;
+      console.log('Updated menu, prices and recipes to the latest version.');
+    }
+    if (db.settings.messengerUrl === undefined) db.settings.messengerUrl = DEFAULT_MESSENGER;
+  } else {
+    db = defaultData();
+  }
+  if (!db.admin || process.argv.includes('--reset-password')) {
+    const pw = process.env.ADMIN_PASSWORD || randomPassword();
+    db.admin = hashPassword(pw);
+    if (!process.env.ADMIN_PASSWORD) {
+      console.log('\n==============================================');
+      console.log(' Admin password: ' + pw);
+      console.log(' (log in at /admin and change it under Settings)');
+      console.log('==============================================\n');
+    }
+  }
+  await save();
+}
+
+function save() {
+  return storage.saveDoc(db);
+}
+
+// ---------- sessions ----------
+const sessions = new Map(); // token -> expiry
+const SESSION_MS = 7 * 24 * 3600 * 1000;
+const loginAttempts = new Map(); // ip -> {count, until}
+
+function getCookie(req, name) {
+  const c = req.headers.cookie || '';
+  const m = c.split(';').map((s) => s.trim()).find((s) => s.startsWith(name + '='));
+  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+}
+function isAdmin(req) {
+  const t = getCookie(req, 'admin_session');
+  if (!t || !sessions.has(t)) return false;
+  if (sessions.get(t) < Date.now()) { sessions.delete(t); return false; }
+  return true;
+}
+
+// ---------- helpers ----------
+function send(res, status, body, headers = {}) {
+  const isObj = typeof body === 'object' && !Buffer.isBuffer(body);
+  res.writeHead(status, { 'Content-Type': isObj ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', ...headers });
+  res.end(isObj ? JSON.stringify(body) : body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) { reject(Object.assign(new Error('Upload too large (max ~8 MB image).'), { status: 413 })); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
+      catch { reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); }
+    });
+    req.on('error', reject);
+  });
+}
+const IMG_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+async function saveDataUrl(dataUrl, folder) {
+  const m = /^data:(image\/[a-z]+);base64,(.+)$/s.exec(dataUrl || '');
+  if (!m || !IMG_TYPES[m[1]]) throw Object.assign(new Error('Please upload a PNG, JPG, WEBP or GIF image.'), { status: 400 });
+  const name = crypto.randomBytes(12).toString('hex') + '.' + IMG_TYPES[m[1]];
+  await storage.putImage(`${folder}/${name}`, Buffer.from(m[2], 'base64'));
+  return `/uploads/${folder}/${name}`;
+}
+const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
+const num = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
+
+function orderNeeds(order) {
+  const need = {};
+  for (const item of order.items) {
+    const p = db.products.find((x) => x.id === item.productId);
+    const recipe = p ? p.recipe : item.recipeSnapshot || [];
+    const yieldN = (p ? p.batchYield : item.batchYield) || 1;
+    for (const r of recipe) need[r.ingredientId] = (need[r.ingredientId] || 0) + (r.qty / yieldN) * item.qty;
+  }
+  return need;
+}
+
+// Walk approved orders oldest-first, reserving ingredients from current stock.
+// An order that can't be fully covered gets a warning and does NOT reserve stock,
+// so a later, smaller order may still be possible.
+function computeSufficiency() {
+  const left = Object.fromEntries(db.ingredients.map((i) => [i.id, i.stock]));
+  const result = {};
+  const approved = db.orders.filter((o) => o.status === 'approved').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const o of approved) {
+    const need = orderNeeds(o);
+    const short = [];
+    for (const [id, q] of Object.entries(need)) {
+      const have = left[id] ?? 0;
+      if (have + 1e-9 < q) {
+        const ing = db.ingredients.find((i) => i.id === id);
+        short.push({ name: ing ? ing.name : id, unit: ing ? ing.unit : '', need: q, have: Math.max(0, have) });
+      }
+    }
+    if (!short.length) for (const [id, q] of Object.entries(need)) left[id] = (left[id] ?? 0) - q;
+    result[o.id] = { enough: short.length === 0, short };
+  }
+  return { result, left };
+}
+
+function publicSettings() {
+  const s = db.settings;
+  return {
+    shopName: s.shopName, tagline: s.tagline, currency: s.currency, messengerUrl: s.messengerUrl || '',
+    payment: Object.fromEntries(Object.entries(s.payment).map(([k, v]) => [k, { ...v }])),
+  };
+}
+
+// ---------- API ----------
+async function api(req, res, url) {
+  const p = url.pathname;
+  const m = req.method;
+
+  // ---- public ----
+  if (p === '/api/shop' && m === 'GET') {
+    return send(res, 200, {
+      settings: publicSettings(),
+      products: db.products.filter((x) => x.available).map(({ recipe, ...rest }) => rest),
+    });
+  }
+
+  if (p === '/api/orders' && m === 'POST') {
+    const b = await readBody(req);
+    const name = str(b.name, 100), phone = str(b.phone, 40);
+    if (!name || !phone) return send(res, 400, { error: 'Please enter your name and contact number.' });
+    if (!['bank', 'ewallet'].includes(b.paymentMethod)) return send(res, 400, { error: 'Please choose a payment method.' });
+    const items = [];
+    for (const it of Array.isArray(b.items) ? b.items : []) {
+      const prod = db.products.find((x) => x.id === it.productId && x.available);
+      const qty = Math.floor(Number(it.qty));
+      if (!prod || !(qty > 0)) continue;
+      if (qty < prod.basePieces) return send(res, 400, { error: `${prod.name} starts at ${prod.basePieces} pieces.` });
+      if (qty > 200) return send(res, 400, { error: `For more than 200 ${prod.name}, message the seller.` });
+      items.push({ productId: prod.id, name: prod.name, qty, price: linePrice(prod, qty), recipeSnapshot: prod.recipe, batchYield: prod.batchYield });
+    }
+    if (!items.length) return send(res, 400, { error: 'Your order is empty.' });
+    const order = {
+      id: crypto.randomUUID(),
+      code: 'ORD-' + db.nextOrderNo++,
+      createdAt: new Date().toISOString(),
+      status: 'unapproved',
+      customer: { name, phone },
+      items,
+      total: items.reduce((s, i) => s + i.price, 0),
+      notes: str(b.notes, 1000),
+      paymentMethod: b.paymentMethod,
+    };
+    db.orders.push(order);
+    await save();
+    return send(res, 201, { code: order.code, total: order.total });
+  }
+
+  if (p === '/api/admin/login' && m === 'POST') {
+    const ip = req.socket.remoteAddress;
+    const a = loginAttempts.get(ip) || { count: 0, until: 0 };
+    if (a.until > Date.now()) return send(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+    const b = await readBody(req);
+    if (!checkPassword(String(b.password || ''), db.admin)) {
+      a.count++;
+      if (a.count >= 5) { a.until = Date.now() + 5 * 60 * 1000; a.count = 0; }
+      loginAttempts.set(ip, a);
+      return send(res, 401, { error: 'Wrong password.' });
+    }
+    loginAttempts.delete(ip);
+    const token = crypto.randomBytes(32).toString('hex');
+    sessions.set(token, Date.now() + SESSION_MS);
+    return send(res, 200, { ok: true }, { 'Set-Cookie': `admin_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}` });
+  }
+
+  // ---- admin only below ----
+  if (!p.startsWith('/api/admin/')) return send(res, 404, { error: 'Not found' });
+  if (!isAdmin(req)) return send(res, 401, { error: 'Not logged in' });
+
+  if (p === '/api/admin/logout' && m === 'POST') {
+    sessions.delete(getCookie(req, 'admin_session'));
+    return send(res, 200, { ok: true }, { 'Set-Cookie': 'admin_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+  }
+  if (p === '/api/admin/me') return send(res, 200, { ok: true });
+
+  if (p === '/api/admin/orders' && m === 'GET') {
+    const { result, left } = computeSufficiency();
+    const orders = [...db.orders].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map(({ items, ...o }) => ({ ...o, items: items.map(({ recipeSnapshot, ...i }) => i), check: result[o.id] || null }));
+    return send(res, 200, { orders, remaining: left, ingredients: db.ingredients, currency: db.settings.currency });
+  }
+
+  const sm = /^\/api\/admin\/orders\/([\w-]+)\/status$/.exec(p);
+  if (sm && m === 'POST') {
+    const o = db.orders.find((x) => x.id === sm[1]);
+    if (!o) return send(res, 404, { error: 'Order not found' });
+    const b = await readBody(req);
+    const to = b.status;
+    const allowed = {
+      unapproved: ['approved', 'rejected'],
+      approved: ['unapproved', 'completed', 'rejected'],
+      rejected: ['unapproved'],
+      completed: [],
+    };
+    if (!allowed[o.status]?.includes(to)) return send(res, 400, { error: `Can't move an order from ${o.status} to ${to}.` });
+    if (to === 'completed') {
+      // Deduct ingredients from stock.
+      const need = orderNeeds(o);
+      for (const ing of db.ingredients) if (need[ing.id]) ing.stock = Math.max(0, +(ing.stock - need[ing.id]).toFixed(3));
+      o.completedAt = new Date().toISOString();
+    }
+    if (to === 'approved') o.approvedAt = new Date().toISOString();
+    o.status = to;
+    await save();
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/admin/catalog' && m === 'GET') {
+    return send(res, 200, { ingredients: db.ingredients, products: db.products, settings: publicSettings() });
+  }
+
+  if (p === '/api/admin/ingredients' && m === 'PUT') {
+    const b = await readBody(req);
+    const list = (Array.isArray(b.ingredients) ? b.ingredients : []).map((i) => ({
+      id: str(i.id, 60) || 'ing_' + crypto.randomBytes(4).toString('hex'),
+      name: str(i.name, 80), unit: str(i.unit, 20) || 'g', stock: num(i.stock),
+    })).filter((i) => i.name);
+    db.ingredients = list;
+    const ids = new Set(list.map((i) => i.id));
+    for (const prod of db.products) prod.recipe = prod.recipe.filter((r) => ids.has(r.ingredientId));
+    await save();
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/admin/products' && m === 'PUT') {
+    const b = await readBody(req);
+    const ids = new Set(db.ingredients.map((i) => i.id));
+    const next = [];
+    for (const x of Array.isArray(b.products) ? b.products : []) {
+      let image = str(x.image, 200);
+      if (String(x.image || '').startsWith('data:')) image = await saveDataUrl(x.image, 'public');
+      next.push({
+        id: str(x.id, 60) || 'prod_' + crypto.randomBytes(4).toString('hex'),
+        name: str(x.name, 80),
+        basePieces: Math.max(1, Math.floor(num(x.basePieces)) || 1), basePrice: num(x.basePrice), extraPrice: num(x.extraPrice),
+        batchYield: num(x.batchYield) > 0 ? num(x.batchYield) : 1,
+        available: !!x.available, description: str(x.description, 400), image,
+        recipe: (Array.isArray(x.recipe) ? x.recipe : []).filter((r) => ids.has(r.ingredientId) && num(r.qty) > 0)
+          .map((r) => ({ ingredientId: r.ingredientId, qty: num(r.qty) })),
+      });
+    }
+    db.products = next.filter((x) => x.name);
+    await save();
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/admin/settings' && m === 'PUT') {
+    const b = await readBody(req);
+    const mu = str(b.messengerUrl, 300);
+    if (mu && !/^https:\/\//i.test(mu)) return send(res, 400, { error: 'The Messenger link must start with https://' });
+    const s = db.settings;
+    s.shopName = str(b.shopName, 80) || s.shopName;
+    s.tagline = str(b.tagline, 200);
+    s.currency = str(b.currency, 5) || '₱';
+    s.messengerUrl = mu;
+    for (const k of ['bank', 'ewallet']) {
+      const src = (b.payment || {})[k] || {};
+      const dst = s.payment[k];
+      dst.label = str(src.label, 60) || dst.label;
+      dst.accountName = str(src.accountName, 100);
+      dst.accountNumber = str(src.accountNumber, 60);
+      if (String(src.qr || '').startsWith('data:')) dst.qr = await saveDataUrl(src.qr, 'public');
+      else if (src.qr === '') dst.qr = '';
+    }
+    await save();
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/admin/password' && m === 'POST') {
+    const b = await readBody(req);
+    if (!checkPassword(String(b.current || ''), db.admin)) return send(res, 400, { error: 'Current password is wrong.' });
+    if (String(b.next || '').length < 8) return send(res, 400, { error: 'New password must be at least 8 characters.' });
+    db.admin = hashPassword(String(b.next));
+    await save();
+    return send(res, 200, { ok: true });
+  }
+
+  return send(res, 404, { error: 'Not found' });
+}
+
+// ---------- static files ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+
+function serveFile(res, file) {
+  fs.readFile(file, (err, buf) => {
+    if (err) return send(res, 404, 'Not found');
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
+    res.end(buf);
+  });
+}
+
+function safeJoin(base, rel) {
+  const full = path.normalize(path.join(base, rel));
+  return full.startsWith(base + path.sep) || full === base ? full : null;
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  try {
+    if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+
+    if (url.pathname.startsWith('/uploads/')) {
+      const rel = decodeURIComponent(url.pathname.slice('/uploads/'.length));
+      if (!/^public\/[a-f0-9]+\.(png|jpg|webp|gif)$/.test(rel)) return send(res, 404, 'Not found');
+      const img = await storage.getImage(rel);
+      if (!img) return send(res, 404, 'Not found');
+      res.writeHead(200, { 'Content-Type': img.mime, 'Cache-Control': 'public, max-age=86400' });
+      return res.end(img.buf);
+    }
+
+    let rel = decodeURIComponent(url.pathname);
+    if (rel === '/') rel = '/index.html';
+    if (rel === '/admin' || rel === '/admin/') rel = '/admin.html';
+    const f = safeJoin(PUBLIC_DIR, rel);
+    return f ? serveFile(res, f) : send(res, 404, 'Not found');
+  } catch (e) {
+    console.error(e);
+    send(res, e.status || 500, { error: e.status ? e.message : 'Something went wrong.' });
+  }
+});
+
+load().then(() => server.listen(PORT, () => {
+  console.log(`Saving data to: ${storage.kind === 'postgres' ? 'Postgres database' : 'data/store.json'}`);
+  console.log(`Shop:  http://localhost:${PORT}`);
+  console.log(`Admin: http://localhost:${PORT}/admin`);
+})).catch((e) => { console.error('Could not start:', e); process.exit(1); });

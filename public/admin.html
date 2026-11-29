@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Seller dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <form class="panel login hidden" id="login">
+    <span class="logo">Seller login</span>
+    <label class="field"><span>Password</span><input id="pw" type="password" autocomplete="current-password"></label>
+    <div class="error" id="loginErr" role="alert"></div>
+    <button class="btn big">Log in</button>
+    <a href="/" style="text-align:center;font-size:var(--t-sm)">Back to the shop</a>
+  </form>
+
+  <div id="app" class="hidden">
+    <header class="admin-top">
+      <div class="wrap">
+        <span class="logo" id="adminLogo">Dashboard</span>
+        <nav class="admin-nav">
+          <button data-view="orders" class="active">Orders</button>
+          <button data-view="inventory">Ingredients</button>
+          <button data-view="menu">Menu and recipes</button>
+          <button data-view="settings">Settings</button>
+          <button id="logout">Log out</button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap admin-main">
+      <!-- ORDERS -->
+      <section data-panel="orders">
+        <div class="page-head">
+          <div class="seg" id="orderTabs" role="tablist">
+            <button class="active" data-status="unapproved">Unapproved <span class="n" id="c-unapproved">0</span></button>
+            <button data-status="approved">Approved <span class="n" id="c-approved">0</span></button>
+            <button data-status="completed">Completed <span class="n" id="c-completed">0</span></button>
+            <button data-status="rejected">Rejected <span class="n" id="c-rejected">0</span></button>
+          </div>
+          <button class="btn quiet sm" id="refresh">Refresh</button>
+        </div>
+        <div class="key" id="legend"></div>
+        <div class="queue" id="orders"></div>
+      </section>
+
+      <!-- INVENTORY -->
+      <section data-panel="inventory" class="hidden">
+        <div class="page-head">
+          <div>
+            <h2>Ingredients</h2>
+            <p class="muted">Update these when you restock. Marking an order completed takes its ingredients out automatically.</p>
+          </div>
+          <div style="display:flex;gap:.5rem"><button class="btn quiet sm" id="addIng">Add ingredient</button><button class="btn sm" id="saveIng">Save ingredients</button></div>
+        </div>
+        <div class="panel" style="padding:1rem"><table id="ingTable"></table></div>
+      </section>
+
+      <!-- MENU -->
+      <section data-panel="menu" class="hidden">
+        <div class="page-head">
+          <div>
+            <h2>Menu and recipes</h2>
+            <p class="muted">Enter the recipe for one full batch and how many pieces it makes. The ingredient check works out how much each order uses.</p>
+          </div>
+          <div style="display:flex;gap:.5rem"><button class="btn sm" id="saveProd">Save menu</button></div>
+        </div>
+        <div id="prodList"></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section data-panel="settings" class="hidden">
+        <div class="page-head"><h2>Settings</h2></div>
+        <div class="settings">
+          <form class="panel" id="settingsForm">
+            <h3 style="margin-top:0">Shop</h3>
+            <label class="field"><span>Shop name</span><input name="shopName"></label>
+            <label class="field"><span>Tagline</span><input name="tagline"></label>
+            <label class="field" style="max-width:140px"><span>Currency symbol</span><input name="currency"></label>
+            <label class="field"><span>Messenger or Facebook link</span><input name="messengerUrl" type="url" placeholder="https://www.facebook.com/yourpage"><small>Customers are sent here to send their payment screenshot.</small></label>
+            <div id="payEdit" style="display:grid;gap:1rem"></div>
+            <div class="error" id="setErr" role="alert"></div>
+            <button class="btn">Save settings</button>
+          </form>
+          <form class="panel" id="pwForm">
+            <h3 style="margin-top:0">Password</h3>
+            <label class="field"><span>Current password</span><input type="password" name="current" autocomplete="current-password"></label>
+            <label class="field"><span>New password <small>(8 or more characters)</small></span><input type="password" name="next" autocomplete="new-password"></label>
+            <div class="error" id="pwErr" role="alert"></div>
+            <button class="btn">Change password</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

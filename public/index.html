@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order baked goods</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="shop">
+    <header class="masthead">
+      <nav class="wrap">
+        <a class="logo" href="/" id="logo">Bakery</a>
+        <div class="nav-right">
+          <a class="nav-link" href="/admin">Seller login</a>
+          <a class="bag-pill" href="#checkout">Your order <b id="bagCount">0</b></a>
+        </div>
+      </nav>
+      <div class="wrap hero">
+        <div>
+          <h1 id="shopName">Bakery</h1>
+          <p id="tagline"></p>
+          <ol class="how" aria-label="How ordering works">
+            <li>Pick your treats</li>
+            <li>Pay with the QR code</li>
+            <li>Send your screenshot on Messenger</li>
+          </ol>
+        </div>
+        <div class="hero-art" id="heroArt" aria-hidden="true"></div>
+      </div>
+    </header>
+
+    <main class="wrap shop-layout">
+      <div>
+        <section class="panel" aria-labelledby="menuTitle">
+          <div class="panel-head">
+            <h2 id="menuTitle">Menu</h2>
+            <span class="muted" style="font-size:var(--t-sm)">Baked to order</span>
+          </div>
+          <ul class="menu-list" id="menu"><li class="muted" style="padding:1rem 0">Loading the menu…</li></ul>
+        </section>
+
+        <form class="panel checkout" id="checkout" novalidate>
+          <h2>Checkout</h2>
+          <p class="muted">After we check your payment, we'll message you with when your order will be ready.</p>
+
+          <fieldset class="step">
+            <legend><i>1</i> Your details</legend>
+            <div class="two">
+              <label class="field"><span>Name</span><input name="name" autocomplete="name" required></label>
+              <label class="field"><span>Contact number</span><input name="phone" autocomplete="tel" inputmode="tel" required></label>
+            </div>
+          </fieldset>
+
+          <fieldset class="step">
+            <legend><i>2</i> Allergies or anything extra?</legend>
+            <label class="field">
+              <span>Tell us here <small>(optional)</small></span>
+              <textarea name="notes" rows="3" placeholder="For example: allergic to nuts, no walnuts in the brownies"></textarea>
+              <small>Tell us about allergies to nuts, eggs, dairy or gluten. We'll contact you if an item isn't safe for you.</small>
+            </label>
+          </fieldset>
+
+          <fieldset class="step">
+            <legend><i>3</i> Pay with the QR code</legend>
+            <div class="choice" role="radiogroup" aria-label="Payment method">
+              <label><input type="radio" name="paymentMethod" value="bank"><span data-label="bank">Bank transfer</span></label>
+              <label><input type="radio" name="paymentMethod" value="ewallet"><span data-label="ewallet">E-wallet</span></label>
+            </div>
+            <div class="pay hidden" id="payBox">
+              <div class="qr" id="qr"></div>
+              <div>
+                <div>Scan the code and pay</div>
+                <div class="amount" id="payAmount">₱0</div>
+                <div class="acct" id="payAccount"></div>
+              </div>
+            </div>
+            <div class="msgr-note">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.4 2 2 6.1 2 11.7c0 2.9 1.2 5.5 3.2 7.3v3.5l3.1-1.7c1.1.3 2.3.5 3.7.5 5.6 0 10-4.1 10-9.7S17.6 2 12 2zm1 13l-2.6-2.7L5.5 15l5.4-5.7 2.6 2.7 4.9-2.7z"/></svg>
+              <p>After you place your order, send your <strong>payment screenshot and order number</strong> to us on <a class="msgr-link" href="#" target="_blank" rel="noopener">Messenger</a>.</p>
+            </div>
+          </fieldset>
+
+          <div class="error" id="error" role="alert" style="margin-top:1.25rem"></div>
+          <button class="btn big" type="submit" id="submitBtn">Place order</button>
+        </form>
+      </div>
+
+      <aside class="panel bag" aria-label="Your order">
+        <h2>Your order</h2>
+        <div class="bag-lines" id="bagLines"></div>
+        <div class="bag-total"><span>Total</span><span id="bagTotal">₱0</span></div>
+        <a href="#checkout" class="btn" style="width:100%">Checkout</a>
+      </aside>
+    </main>
+    <footer class="site-foot wrap">
+      <span id="footName"></span>
+      <a href="/admin">Seller login</a>
+    </footer>
+  </div>
+
+  <section id="done" class="wrap done hidden" aria-live="polite">
+    <h1>Order sent</h1>
+    <div class="code" id="doneCode"></div>
+    <p><strong>One more step:</strong> send your payment screenshot and this order number to us on Messenger. Once we've checked your payment, we'll message you with when your order will be ready.</p>
+    <div class="done-actions">
+      <a class="btn big msgr-link" href="#" target="_blank" rel="noopener">Send screenshot on Messenger</a>
+      <a class="btn quiet" href="/">Back to the menu</a>
+    </div>
+  </section>
+
+  <script src="/art.js"></script>
+  <script src="/shop.js"></script>
+</body>
+</html>
