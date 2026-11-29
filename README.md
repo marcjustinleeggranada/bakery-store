@@ -41,7 +41,7 @@ Payment screenshots can only be viewed when logged in as admin.
 The online copy runs on Render. It needs two settings (environment variables):
 
 - `DATABASE_URL`: the Render Postgres connection string. With it set, orders, settings and uploaded images are saved in the database instead of local files.
-- `ADMIN_PASSWORD`: the seller's starting password. Only used the very first time, before she changes it under **Settings**.
+- `ADMIN_PASSWORD` (optional): a starting password. Without it, the first start prints a random password in the Render logs.
 
 Run locally without `DATABASE_URL` and it uses `data/store.json` as before (`npm install` once first).
 
