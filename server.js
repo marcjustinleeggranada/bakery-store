@@ -34,38 +34,46 @@ function randomPassword() {
 // Pricing: a product is sold as a base pack (e.g. 4 pcs for 140) plus a price per extra piece.
 // Recipes are for ONE BATCH; batchYield = how many pieces one batch makes.
 // The ingredient check uses (amount ÷ batchYield) × pieces ordered.
-// Everything is in grams except eggs, graham crackers and marshmallows (pieces).
+// Everything is in grams except eggs and boxes (pieces).
 // 1 egg yolk is counted as 1 egg (about 21 g of yolk).
-const DATA_VERSION = 3;
+// Graham crackers and marshmallows are counted at about 7 g per piece.
+const DATA_VERSION = 4;
+const PIECE_G = 7;
 
+// Starting stock is the seller's count from 2026-11-30.
 function defaultIngredients() {
-  const ing = (id, name, unit = 'g') => ({ id, name, unit, stock: 0 });
+  const ing = (id, name, stock, unit = 'g') => ({ id, name, unit, stock });
   return [
-    ing('apf', 'All-purpose flour'),
-    ing('bread_flour', 'Bread flour'),
-    ing('butter', 'Butter'),
-    ing('white_sugar', 'White sugar (granulated)'),
-    ing('brown_sugar', 'Light brown sugar'),
-    ing('icing_sugar', 'Icing sugar'),
-    ing('egg', 'Eggs', 'pcs'),
-    ing('milk', 'Milk'),
-    ing('vanilla', 'Vanilla extract'),
-    ing('salt', 'Salt'),
-    ing('cornstarch', 'Cornstarch'),
-    ing('baking_powder', 'Baking powder'),
-    ing('baking_soda', 'Baking soda'),
-    ing('yeast', 'Yeast'),
-    ing('cinnamon', 'Cinnamon'),
-    ing('oats', 'Oats'),
-    ing('dates', 'Dates'),
-    ing('chocolate', 'Chocolate'),
-    ing('dark_chocolate', 'Chocolate for melting'),
-    ing('cocoa', 'Cocoa powder'),
-    ing('canola_oil', 'Canola oil'),
-    ing('potato', 'Potato'),
-    ing('eden_cheese', 'Eden cheese'),
-    ing('graham', 'Graham crackers', 'pcs'),
-    ing('marshmallow', 'Marshmallows', 'pcs'),
+    ing('apf', 'All-purpose flour', 400),
+    ing('bread_flour', 'Bread flour', 500),
+    ing('cake_flour', 'Cake flour', 500),
+    ing('butter', 'Butter', 4.5 * 225), // 4.5 blocks of 225 g
+    ing('white_sugar', 'White sugar', 1000),
+    ing('brown_sugar', 'Light brown sugar', 1000),
+    ing('icing_sugar', 'Icing sugar', 0),
+    ing('egg', 'Eggs', 24, 'pcs'),
+    ing('milk', 'Fresh milk', 1000),
+    ing('skim_milk', 'Skimmed milk', 400),
+    ing('vanilla', 'Vanilla extract', 100),
+    ing('salt', 'Salt', 290),
+    ing('cornstarch', 'Cornstarch', 8.5),
+    ing('baking_powder', 'Baking powder', 8.9),
+    ing('baking_soda', 'Baking soda', 77.5),
+    ing('cream_of_tartar', 'Cream of tartar', 80),
+    ing('yeast', 'Yeast', 200),
+    ing('cinnamon', 'Cinnamon', 157),
+    ing('oats', 'Oats', 1500),
+    ing('dates', 'Dates', 400),
+    ing('chocolate', 'Dark chocolate', 1000),
+    ing('cocoa', 'Cocoa powder', 185),
+    ing('canola_oil', 'Oil', 500),
+    ing('potato', 'Potato', 300),
+    ing('eden_cheese', 'Cheese', 115),
+    ing('graham', 'Graham crackers', 225),
+    ing('marshmallow', 'Marshmallows', 240),
+    ing('almonds', 'Almonds', 30),
+    ing('cashew', 'Cashew', 165),
+    ing('box', 'Boxes', 23, 'pcs'),
   ];
 }
 
@@ -83,14 +91,14 @@ function defaultProducts() {
       id: 'smores', name: "S'mores Cookies", available: true, image: '',
       basePieces: 4, basePrice: 140, extraPrice: 35, batchYield: 12,
       description: 'Chocolate-loaded cookies with graham cracker and a toasted marshmallow.',
-      recipe: r({ apf: 190, baking_soda: 2.5, salt: 3, butter: 113.5, white_sugar: 50, brown_sugar: 123.5, vanilla: 4, egg: 1, chocolate: 170, graham: 12, marshmallow: 12 }),
+      recipe: r({ apf: 190, baking_soda: 2.5, salt: 3, butter: 113.5, white_sugar: 50, brown_sugar: 123.5, vanilla: 4, egg: 1, chocolate: 170, graham: 12 * PIECE_G, marshmallow: 12 * PIECE_G }),
     },
     {
       id: 'brownies', name: 'Brownies', available: true, image: '',
       basePieces: 4, basePrice: 140, extraPrice: 35, batchYield: 24,
       description: 'Fudgy, extra-chocolatey brownies with melted chocolate and chocolate chunks.',
-      // 3 tbsp canola oil ≈ 42 g, 1.5 pinch salt ≈ 0.6 g
-      recipe: r({ butter: 250, dark_chocolate: 170, cocoa: 50, canola_oil: 42, egg: 4, brown_sugar: 200, icing_sugar: 150, vanilla: 4, apf: 120, salt: 0.6, chocolate: 150 }),
+      // 3 tbsp oil ≈ 42 g, 1.5 pinch salt ≈ 0.6 g. Chocolate: 170 g melted + 150 g chunks.
+      recipe: r({ butter: 250, chocolate: 320, cocoa: 50, canola_oil: 42, egg: 4, brown_sugar: 200, icing_sugar: 150, vanilla: 4, apf: 120, salt: 0.6 }),
     },
     {
       id: 'cheese_rolls', name: 'Cheese Rolls', available: true, image: '',
@@ -109,17 +117,22 @@ function defaultProducts() {
   ];
 }
 
+const DEFAULT_PAYMENT = {
+  bank: { label: 'Bank transfer (GoTyme)', accountName: 'Nonette Grace Magbujos', qr: '/img/qr-gotyme.png' },
+  ewallet: { label: 'E-wallet (GCash)', accountName: 'Nonette Grace Magbujos', qr: '/img/qr-gcash.png' },
+};
+
 function defaultData() {
   return {
     version: DATA_VERSION,
     settings: {
-      shopName: 'The Little Oven',
+      shopName: 'Love, Nam',
       tagline: 'Cookies, brownies and soft breads, baked fresh for every order.',
       currency: '₱',
       messengerUrl: DEFAULT_MESSENGER,
       payment: {
-        bank: { label: 'Bank transfer', accountName: '', accountNumber: '', qr: '' },
-        ewallet: { label: 'E-wallet (GCash / Maya)', accountName: '', accountNumber: '', qr: '' },
+        bank: { ...DEFAULT_PAYMENT.bank, accountNumber: '' },
+        ewallet: { ...DEFAULT_PAYMENT.ewallet, accountNumber: '' },
       },
     },
     admin: null,
@@ -146,7 +159,24 @@ async function load() {
       // Real batch sizes confirmed by the seller.
       const yields = Object.fromEntries(defaultProducts().map((p) => [p.id, p.batchYield]));
       for (const p of db.products) if (yields[p.id]) p.batchYield = yields[p.id];
+      db.version = 3;
+    }
+    if (db.version === 3) {
+      // Seller's real stock count, merged chocolate, graham and marshmallow in grams,
+      // shop name and QR codes. Prices and availability she set are kept.
+      db.ingredients = defaultIngredients();
+      const recipes = Object.fromEntries(defaultProducts().map((p) => [p.id, p.recipe]));
+      for (const p of db.products) if (recipes[p.id]) p.recipe = recipes[p.id];
+      const s = db.settings;
+      if (s.shopName === 'The Little Oven') s.shopName = 'Love, Nam';
+      for (const k of ['bank', 'ewallet']) {
+        const pay = s.payment[k], def = DEFAULT_PAYMENT[k];
+        if (!pay.qr) pay.qr = def.qr;
+        if (!pay.accountName) pay.accountName = def.accountName;
+        if (['Bank transfer', 'E-wallet (GCash / Maya)'].includes(pay.label)) pay.label = def.label;
+      }
       db.version = DATA_VERSION;
+      console.log('Loaded stock count, shop name and QR codes.');
     }
     if ((db.version || 1) < DATA_VERSION) {
       // Older placeholder menu: swap in the real menu and ingredient list, keep orders and settings.

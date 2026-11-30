@@ -79,6 +79,9 @@ textarea { resize: vertical; }
 .masthead { background: var(--ube); color: var(--white); position: relative; overflow: hidden; }
 .masthead nav { display: flex; align-items: center; justify-content: space-between; height: 72px; position: relative; z-index: 2; }
 .logo { font-family: var(--display); font-size: 1.35rem; color: var(--white); text-decoration: none; letter-spacing: .01em; }
+.logo img { height: 40px; width: auto; display: block; }
+.hero h1.brand { max-width: none; line-height: 0; }
+.hero h1.brand img { width: min(100%, 560px); height: auto; }
 .nav-right { display: flex; align-items: center; gap: 1rem; }
 .nav-link { color: #e9e1fb; font-weight: 600; font-size: var(--t-sm); text-decoration: none; padding: .5rem .25rem; }
 .nav-link:hover { color: var(--white); text-decoration: underline; text-underline-offset: 4px; }
@@ -171,10 +174,12 @@ textarea { resize: vertical; }
 .choice label:has(input:focus-visible) { outline: 3px solid var(--butter); outline-offset: 2px; }
 .choice small { display: block; font-weight: 400; color: var(--grape-2); font-size: var(--t-xs); }
 
-.pay { display: grid; grid-template-columns: 210px 1fr; gap: 1.5rem; align-items: center; background: var(--grape); color: var(--white); border-radius: var(--r-md); padding: 1.25rem; }
+.pay { display: grid; grid-template-columns: 240px 1fr; gap: 1.5rem; align-items: center; background: var(--grape); color: var(--white); border-radius: var(--r-md); padding: 1.25rem; }
 @media (max-width: 620px) { .pay { grid-template-columns: 1fr; justify-items: center; text-align: center; } }
-.qr { width: 210px; aspect-ratio: 1; background: var(--white); border-radius: 12px; display: grid; place-items: center; text-align: center; color: var(--grape-2); font-size: var(--t-sm); padding: .5rem; overflow: hidden; }
-.qr img { width: 100%; height: 100%; object-fit: contain; }
+.qr { width: 240px; min-height: 210px; background: var(--white); border-radius: 12px; display: grid; place-items: center; text-align: center; color: var(--grape-2); font-size: var(--t-sm); padding: .5rem; overflow: hidden; }
+.qr img { width: 100%; height: auto; display: block; border-radius: 8px; }
+.qr:has(img) { padding: 0; }
+.pay .save-qr { display: inline-block; margin-top: .75rem; color: var(--butter); font-weight: 600; font-size: var(--t-sm); }
 .pay .amount { font-size: var(--t-2xl); font-weight: 800; color: var(--butter); line-height: 1.1; margin: .15rem 0 .6rem; }
 .pay .acct { font-size: var(--t-sm); color: #d8cdee; }
 .pay .acct strong { color: var(--white); }

@@ -10,8 +10,7 @@ async function init() {
   shop = await fetch('/api/shop').then((r) => r.json());
   const s = shop.settings;
   document.title = s.shopName;
-  $('#logo').textContent = s.shopName;
-  $('#shopName').textContent = s.shopName;
+  document.querySelectorAll('#logo img, #shopName img').forEach((img) => { img.alt = s.shopName; });
   $('#tagline').textContent = s.tagline;
   $('#footName').textContent = s.shopName;
   document.querySelectorAll('.msgr-link').forEach((a) => { a.href = s.messengerUrl || '#'; });
@@ -89,6 +88,9 @@ document.querySelectorAll('input[name=paymentMethod]').forEach((r) => r.addEvent
   const p = shop.settings.payment[r.value];
   $('#payBox').classList.remove('hidden');
   $('#qr').innerHTML = p.qr ? `<img src="${esc(p.qr)}" alt="${esc(p.label)} QR code">` : 'The QR code isn\'t set up yet. Message the seller for payment details.';
+  const save = $('#saveQr');
+  save.classList.toggle('hidden', !p.qr);
+  if (p.qr) { save.href = p.qr; save.download = `${r.value}-qr` + (p.qr.match(/\.\w+$/)?.[0] || ''); }
   $('#payAccount').innerHTML = [p.accountName && `Account name <strong>${esc(p.accountName)}</strong>`, p.accountNumber && `Account number <strong>${esc(p.accountNumber)}</strong>`].filter(Boolean).join('<br>');
 }));
 

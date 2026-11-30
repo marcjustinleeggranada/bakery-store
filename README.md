@@ -29,9 +29,9 @@ Example: oats for one oatmeal batch (8 pieces) and three approved orders of 4 pi
 
 ## Seller setup
 
-1. Settings: upload the bank and e-wallet QR codes, set account names, shop name and Messenger link.
+1. Settings: the GoTyme (bank) and GCash (e-wallet) QR codes, account name, shop name and Messenger link are filled in. Replace a QR code there if it changes.
 2. Menu and recipes: prices, recipes and batch sizes are filled in. Prices are a pack (4 pieces for ₱140) plus a price per extra piece.
-3. Ingredients: enter current stock in grams (eggs, graham crackers and marshmallows in pieces). Everything starts at 0.
+3. Ingredients: stock is loaded from the 2026-11-30 count. Amounts are in grams except eggs and boxes (pieces). Graham crackers and marshmallows are counted at 7 g per piece in the s'mores recipe.
 
 ## How customers pay
 
