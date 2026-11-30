@@ -14,7 +14,8 @@ const DATA_FILE = path.join(DATA_DIR, 'store.json');
 const UPLOAD_DIR = path.join(ROOT, 'uploads');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const MAX_BODY = 12 * 1024 * 1024; // 12 MB (photos and QR codes are sent as base64)
-const DEFAULT_MESSENGER = 'https://www.facebook.com/ngmagbujos';
+const DEFAULT_MESSENGER = 'https://www.facebook.com/share/1E3UQ9FCzC/';
+const OLD_MESSENGER = ['https://www.facebook.com/ngmagbujos', 'https://www.facebook.com/ngmagbujos#'];
 const storage = require('./storage')({ dataFile: DATA_FILE, uploadDir: UPLOAD_DIR });
 
 // ---------- password helpers ----------
@@ -185,7 +186,8 @@ async function load() {
       db.version = DATA_VERSION;
       console.log('Updated menu, prices and recipes to the latest version.');
     }
-    if (db.settings.messengerUrl === undefined) db.settings.messengerUrl = DEFAULT_MESSENGER;
+    // Replace the old page link with the new one unless the seller set her own.
+    if (db.settings.messengerUrl === undefined || OLD_MESSENGER.includes(db.settings.messengerUrl)) db.settings.messengerUrl = DEFAULT_MESSENGER;
   } else {
     db = defaultData();
   }
