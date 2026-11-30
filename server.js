@@ -1,4 +1,4 @@
-// Bakery ordering store — small Node.js server.
+// Bakery ordering store: small Node.js server.
 // Run:  node server.js            (starts on http://localhost:3000)
 //       node server.js --reset-password   (prints a new admin password)
 
