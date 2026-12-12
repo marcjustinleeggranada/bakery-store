@@ -16,7 +16,7 @@ function render(o) {
   const at = path.indexOf(o.status);
   const cancelled = o.status === 'rejected';
   const stepper = cancelled ? '' : `<ol class="track-steps">${path.map((id, i) => {
-    const cls = i < at ? 'done' : i === at ? 'now' : '';
+    const cls = i < at ? 'past' : i === at ? 'now' : '';
     const t = [...o.history].reverse().find((h) => h.status === id);
     return `<li class="${cls}"><span class="pip" aria-hidden="true"></span><span><b>${esc(label(o, id))}</b>${t && i <= at ? `<small>${esc(when(t.at))}</small>` : ''}</span></li>`;
   }).join('')}</ol>`;

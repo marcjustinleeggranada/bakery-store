@@ -363,9 +363,9 @@ table.data tfoot th { color: var(--grape); font-size: var(--t-sm); border-top: 1
 .track-steps .pip { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); background: var(--white); flex: none; position: relative; z-index: 1; }
 .track-steps li span:last-child { display: flex; flex-direction: column; }
 .track-steps small { font-size: var(--t-xs); }
-.track-steps li.done, .track-steps li.now { color: var(--grape); }
-.track-steps li.done .pip { background: var(--ube); border-color: var(--ube); }
-.track-steps li.done::before { background: var(--ube); }
+.track-steps li.past, .track-steps li.now { color: var(--grape); }
+.track-steps li.past .pip { background: var(--ube); border-color: var(--ube); }
+.track-steps li.past::before { background: var(--ube); }
 .track-steps li.now .pip { border-color: var(--ube); box-shadow: inset 0 0 0 4px var(--white); background: var(--ube); }
 .done-ref { color: var(--grape) !important; }
 .done-ref strong { letter-spacing: .04em; }
