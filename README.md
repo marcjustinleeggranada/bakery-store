@@ -1,7 +1,8 @@
 # Bakery ordering store
 
 Customers order cookies, brownies, cheese rolls and donuts, pay by bank or e-wallet QR (Quick Response) code, and send the payment screenshot on Messenger.
-The seller logs in at `/admin` to approve payments, check whether ingredients cover each order, and manage stock, menu and prices.
+The seller logs in at `/admin` to confirm payments, move each order through its statuses, check whether ingredients cover each order, see sales and a yearly projection, and manage stock, menu and prices.
+Customers get a reference number with each order and can track it at `/track`.
 
 ## Run it
 
@@ -14,18 +15,38 @@ node server.js
 
 - Shop: http://localhost:3000
 - Admin: http://localhost:3000/admin (or **Seller login** at the top or bottom of the shop)
+- Order tracking: http://localhost:3000/track
 
 The first start prints the admin password in the terminal. Change it under Settings.
 Forgot it? `node server.js --reset-password` prints a new one.
 
+## Order statuses
+
+Waiting for payment, Fully paid, Preparing, Ready for pickup, Out for delivery, Completed, Cancelled.
+Each order card has a button for the usual next step and a list to pick any status.
+Moving an order to Completed takes its ingredients out of stock once; moving it out of Completed puts them back.
+
+## Order tracking
+
+Every order gets a reference number like `LN-7K3QXP` (letters and digits, no 0, O, 1 or I). The order confirmation shows it with a tracking link.
+The tracking page shows the order's status, its steps with times, the items and the total. It never shows the customer's name, number or notes. Lookups are limited to 30 per 10 minutes per visitor.
+
+## Sales and projection
+
+The Sales tab counts every order from Fully paid onward, by the day it was placed (Philippine time).
+- Totals for 7 days, 2 weeks, 30 days, 90 days or 12 months, with the change from the period before, number of sales, average sale and best day.
+- A graph of sales by day (by month for 12 months) and a table of what sold.
+- Projection for a chosen year: months already over show actual sales; the rest use the average sales per day from the last 28 days (or since the first sale), times the days in each month, with an optional growth rate per month.
+- Past sales: add totals from before the site (a date range, amount and number of sales). They are spread evenly over those dates and count in the totals, graphs and projection.
+
 ## Ingredient check
 
-Approved orders are checked oldest first against the stock on the Ingredients page.
+Paid orders that are not completed yet (Fully paid, Preparing, Ready for pickup, Out for delivery) are checked oldest first against the stock on the Ingredients page.
 Each order that can be made reserves its ingredients. A check mark means there is enough; "!" means something is short, and the order card says what and by how much.
 An order that cannot be made reserves nothing, so a later, smaller order can still get a check mark.
 Mark completed deducts that order's ingredients from stock.
 
-Example: oats for one oatmeal batch (8 pieces) and three approved orders of 4 pieces each give check, check, "!".
+Example: oats for one oatmeal batch (8 pieces) and three paid orders of 4 pieces each give check, check, "!".
 
 ## Seller setup
 
@@ -35,7 +56,7 @@ Example: oats for one oatmeal batch (8 pieces) and three approved orders of 4 pi
 
 ## How customers pay
 
-Customers scan the QR code, place the order, then send their payment screenshot and order number on Messenger. The seller matches the order number and approves the order, then messages the customer with the pickup or delivery time.
+Customers scan the QR code, place the order, then send their payment screenshot and order number on Messenger. The seller matches the order number and marks the order fully paid, then messages the customer with the pickup or delivery time.
 
 ## Data
 

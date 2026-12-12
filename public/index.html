@@ -15,6 +15,7 @@
       <nav class="wrap">
         <a class="logo" href="/" id="logo"><img src="/img/logo-white.png" alt="Love, Nam" width="122" height="40"></a>
         <div class="nav-right">
+          <a class="nav-link" href="/track">Track order</a>
           <a class="nav-link" href="/admin">Seller login</a>
           <a class="bag-pill" href="#checkout">Your order <b id="bagCount">0</b></a>
         </div>
@@ -99,13 +100,14 @@
     </main>
     <footer class="site-foot wrap">
       <span id="footName"></span>
-      <a href="/admin">Seller login</a>
+      <span class="foot-links"><a href="/track">Track your order</a><a href="/admin">Seller login</a></span>
     </footer>
   </div>
 
   <section id="done" class="wrap done hidden" aria-live="polite">
     <h1>Order sent</h1>
     <div class="code" id="doneCode"></div>
+    <p class="done-ref">Your reference number is <strong id="doneRef"></strong>. Save it to <a id="doneTrack" href="/track">track your order</a>.</p>
     <p><strong>One more step:</strong> send your payment screenshot and this order number to us on Messenger. Once we've checked your payment, we'll message you with when your order will be ready.</p>
     <div class="done-actions">
       <a class="btn big msgr-link" href="#" target="_blank" rel="noopener">Send screenshot on Messenger</a>

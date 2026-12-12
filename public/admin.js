@@ -5,7 +5,7 @@ const fmtNum = (n) => Number(n).toLocaleString(undefined, { maximumFractionDigit
 let currency = '₱';
 const money = (n) => currency + fmtNum(n);
 
-let state = { status: 'unapproved', orders: [], remaining: {}, ingredients: [], products: [], settings: null };
+let state = { status: 'unapproved', orders: [], statuses: [], remaining: {}, ingredients: [], products: [], settings: null, search: '' };
 
 function toast(msg) {
   const t = document.createElement('div');
@@ -45,22 +45,37 @@ $$('.admin-nav button[data-view]').forEach((b) => b.addEventListener('click', ()
   $$('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.view));
   if (b.dataset.view === 'orders') loadOrders();
   if (b.dataset.view === 'inventory') loadOrders().then(renderIngredients);
+  if (b.dataset.view === 'sales') loadSales();
 }));
 
 // ---------- orders ----------
-$$('#orderTabs button').forEach((t) => t.addEventListener('click', () => {
+// Paid orders that are not finished yet. They hold ingredients in the ingredient check.
+const ACTIVE = ['approved', 'preparing', 'ready', 'delivering'];
+const statusLabel = (id) => state.statuses.find((s) => s.id === id)?.label || id;
+
+$('#orderTabs').addEventListener('click', (e) => {
+  const t = e.target.closest('button[data-status]');
+  if (!t) return;
   state.status = t.dataset.status;
-  $$('#orderTabs button').forEach((x) => x.classList.toggle('active', x === t));
-  renderOrders();
-}));
+  renderTabs(); renderOrders();
+});
+$('#orderSearch').addEventListener('input', (e) => { state.search = e.target.value.trim().toLowerCase(); renderOrders(); });
 $('#refresh').addEventListener('click', () => loadOrders().then(() => toast('Updated')));
 
 async function loadOrders() {
   const d = await api('/api/admin/orders');
-  Object.assign(state, { orders: d.orders, remaining: d.remaining, ingredients: d.ingredients });
+  Object.assign(state, { orders: d.orders, remaining: d.remaining, ingredients: d.ingredients, statuses: d.statuses });
   currency = d.currency;
-  for (const s of ['unapproved', 'approved', 'completed', 'rejected']) $('#c-' + s).textContent = d.orders.filter((o) => o.status === s).length;
+  renderTabs();
   renderOrders();
+}
+
+function renderTabs() {
+  const tabs = [{ id: 'all', label: 'All' }, ...state.statuses];
+  $('#orderTabs').innerHTML = tabs.map((t) => {
+    const n = t.id === 'all' ? state.orders.length : state.orders.filter((o) => o.status === t.id).length;
+    return `<button data-status="${t.id}" class="${state.status === t.id ? 'active' : ''}">${esc(t.label)} <span class="n">${n}</span></button>`;
+  }).join('');
 }
 
 const ICON = {
@@ -70,91 +85,114 @@ const ICON = {
   no: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>',
 };
 const dot = (k) => `<span class="status ${k}" style="width:26px;height:26px">${ICON[k].replace('<svg', '<svg width="14" height="14"')}</span>`;
+const STOCK_KEY = `<span>${dot('ok')} Enough ingredients</span><span>${dot('warn')} Not enough after the orders above it</span>`;
 
 const LEGENDS = {
-  unapproved: 'Match each order number with the payment screenshot the customer sent on Messenger, then approve or reject. Oldest orders are at the top.',
-  approved: `<span>${dot('ok')} Enough ingredients</span><span>${dot('warn')} Not enough after the orders above it</span><span>Oldest orders are at the top.</span>`,
+  all: 'Every order, newest first. Change an order\'s status with the list on its right.',
+  unapproved: 'Match each order number with the payment screenshot the customer sent on Messenger, then mark it fully paid or cancel it. Oldest orders are at the top.',
+  approved: `${STOCK_KEY}<span>Oldest orders are at the top.</span>`,
+  preparing: `${STOCK_KEY}<span>Orders you're baking now.</span>`,
+  ready: 'Orders waiting for the customer to pick up.',
+  delivering: 'Orders on the way to the customer.',
   completed: 'Finished orders. Their ingredients have been taken out of stock.',
-  rejected: 'Orders you turned down, for example when the payment didn\'t arrive. You can move them back to unapproved.',
+  rejected: 'Cancelled orders, for example when the payment didn\'t arrive. You can still change their status.',
 };
 const EMPTY = {
+  all: 'No orders yet.',
   unapproved: 'No orders are waiting for a payment check.',
-  approved: 'No approved orders. Approve one from the Unapproved tab.',
+  approved: 'No fully paid orders waiting to be prepared.',
+  preparing: 'Nothing is being prepared.',
+  ready: 'No orders are waiting for pickup.',
+  delivering: 'No orders are out for delivery.',
   completed: 'Completed orders will show up here.',
-  rejected: 'No rejected orders.',
+  rejected: 'No cancelled orders.',
+};
+// The usual next step for each status, shown as the main button.
+const NEXT = {
+  unapproved: ['approved', 'Mark fully paid', 'ok'],
+  approved: ['preparing', 'Start preparing', ''],
+  preparing: ['ready', 'Ready for pickup', ''],
+  ready: ['completed', 'Mark completed', ''],
+  delivering: ['completed', 'Mark completed', ''],
 };
 
 function renderOrders() {
-  $('#legend').innerHTML = LEGENDS[state.status];
-  let list = state.orders.filter((o) => o.status === state.status);
-  if (state.status === 'completed' || state.status === 'rejected') list = list.reverse();
-  if (!list.length) { $('#orders').innerHTML = `<div class="queue-empty">${EMPTY[state.status]}</div>`; return; }
+  $('#legend').innerHTML = LEGENDS[state.status] || '';
+  let list = state.status === 'all' ? [...state.orders] : state.orders.filter((o) => o.status === state.status);
+  if (['all', 'completed', 'rejected'].includes(state.status)) list = list.reverse();
+  const q = state.search;
+  if (q) list = list.filter((o) => [o.customer.name, o.customer.phone, o.code, o.ref].some((v) => String(v || '').toLowerCase().includes(q)));
+  if (!list.length) { $('#orders').innerHTML = `<div class="queue-empty">${q ? 'No orders match your search.' : EMPTY[state.status]}</div>`; return; }
   $('#orders').innerHTML = list.map(orderCard).join('');
 }
 
 function orderCard(o) {
   const c = o.customer;
   const when = new Date(o.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  let kind = 'wait', title = 'Waiting for payment check';
+  let kind = 'wait';
   let shortHtml = '';
-  if (o.status === 'approved' && o.check) {
-    if (o.check.enough) { kind = 'ok'; title = 'Enough ingredients'; }
+  if (ACTIVE.includes(o.status) && o.check) {
+    if (o.check.enough) kind = 'ok';
     else {
-      kind = 'warn'; title = 'Not enough ingredients';
+      kind = 'warn';
       shortHtml = `<p class="short">Not enough ${o.check.short.map((s) => `${esc(s.name.toLowerCase())}: needs ${fmtNum(s.need)} ${esc(s.unit)}, ${fmtNum(s.have)} ${esc(s.unit)} left`).join('; ')}</p>`;
     }
-  } else if (o.status === 'completed') { kind = 'ok'; title = 'Completed'; }
-  else if (o.status === 'rejected') { kind = 'no'; title = 'Rejected'; }
+  } else if (o.status === 'completed') kind = 'ok';
+  else if (o.status === 'rejected') kind = 'no';
+  const title = { ok: ACTIVE.includes(o.status) ? 'Enough ingredients' : 'Completed', warn: 'Not enough ingredients', wait: 'Waiting for payment check', no: 'Cancelled' }[kind];
 
-  const btn = (to, label, cls = 'quiet') => `<button class="btn sm ${cls}" data-act="${to}" data-id="${o.id}">${label}</button>`;
-  const actions = {
-    unapproved: btn('approved', 'Approve payment', 'ok') + btn('rejected', 'Reject', 'danger'),
-    approved: btn('completed', 'Mark completed', '') + btn('unapproved', 'Move back') + btn('rejected', 'Reject', 'danger'),
-    rejected: btn('unapproved', 'Move back to unapproved'),
-    completed: '',
-  }[o.status];
+  const next = NEXT[o.status];
   const payLabel = state.settings?.payment?.[o.paymentMethod]?.label || o.paymentMethod;
   const fact = (k, v) => (v ? `<div><dt>${k}</dt><dd>${v}</dd></div>` : '');
 
   return `<article class="order ${kind === 'warn' ? 'is-warn' : ''}">
     <div class="status ${kind}" title="${title}" aria-label="${title}">${ICON[kind]}</div>
     <div>
-      <div class="order-title"><h3>${esc(c.name)}</h3><span class="when">Received ${esc(when)}</span></div>
+      <div class="order-title"><h3>${esc(c.name)}</h3><span class="pill st-${esc(o.status)}">${esc(statusLabel(o.status))}</span><span class="when">Received ${esc(when)}</span></div>
       <ul class="order-items">${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join('')}</ul>
       <dl class="facts">
         ${fact('Total', `${money(o.total)} by ${esc(payLabel)}`)}
         ${fact('Contact number', esc(c.phone))}
         ${fact('Order number', esc(o.code))}
+        ${fact('Reference', esc(o.ref))}
       </dl>
       ${o.notes ? `<div class="note"><b>Allergies or anything extra</b>${esc(o.notes)}</div>` : ''}
       ${shortHtml}
     </div>
     <div class="order-side">
-      ${actions}
+      ${next ? `<button class="btn sm ${next[2]}" data-act="${next[0]}" data-id="${o.id}">${next[1]}</button>` : ''}
+      <label class="field status-pick"><span>Status</span>
+        <select data-id="${o.id}" data-from="${esc(o.status)}" aria-label="Change status of ${esc(o.code)}">
+          ${state.statuses.map((s) => `<option value="${s.id}" ${s.id === o.status ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
+        </select>
+      </label>
     </div>
   </article>`;
 }
 
+async function setStatus(id, to, from) {
+  if (to === 'rejected' && !confirm('Cancel this order?')) return false;
+  if (to === 'completed' && !confirm('Mark as completed? This takes its ingredients out of your stock.')) return false;
+  if (from === 'completed' && !confirm('Move this order out of Completed? Its ingredients go back into your stock.')) return false;
+  try {
+    await api(`/api/admin/orders/${id}/status`, { method: 'POST', body: JSON.stringify({ status: to }) });
+    await loadOrders();
+    if (to === 'completed' || from === 'completed') await loadCatalog();
+    toast(to === 'completed' ? 'Marked completed. Stock updated.' : `Status: ${statusLabel(to)}`);
+    return true;
+  } catch (ex) { alert(ex.message); return false; }
+}
+
 $('#orders').addEventListener('click', async (e) => {
-  const z = e.target.closest('[data-zoom]');
-  if (z) {
-    const lb = document.createElement('div');
-    lb.className = 'lightbox';
-    lb.innerHTML = `<img src="${esc(z.dataset.zoom)}" alt="Payment screenshot">`;
-    lb.onclick = () => lb.remove();
-    document.body.appendChild(lb);
-    return;
-  }
   const b = e.target.closest('[data-act]');
   if (!b) return;
-  if (b.dataset.act === 'rejected' && !confirm('Reject this order?')) return;
-  if (b.dataset.act === 'completed' && !confirm('Mark as completed? This deducts its ingredients from your stock.')) return;
-  try {
-    await api(`/api/admin/orders/${b.dataset.id}/status`, { method: 'POST', body: JSON.stringify({ status: b.dataset.act }) });
-    await loadOrders();
-    if (b.dataset.act === 'completed') await loadCatalog();
-    toast({ approved: 'Payment approved', rejected: 'Order rejected', completed: 'Marked completed. Stock updated.', unapproved: 'Moved back to unapproved' }[b.dataset.act]);
-  } catch (ex) { alert(ex.message); }
+  const o = state.orders.find((x) => x.id === b.dataset.id);
+  await setStatus(b.dataset.id, b.dataset.act, o?.status);
+});
+$('#orders').addEventListener('change', async (e) => {
+  const sel = e.target.closest('select[data-id]');
+  if (!sel) return;
+  if (!(await setStatus(sel.dataset.id, sel.value, sel.dataset.from))) sel.value = sel.dataset.from;
 });
 
 // ---------- catalog (ingredients, products, settings) ----------
@@ -166,7 +204,7 @@ async function loadCatalog() {
 }
 
 function renderIngredients() {
-  $('#ingTable').innerHTML = `<thead><tr><th>Ingredient</th><th style="width:100px">Unit</th><th style="width:140px">In stock</th><th style="width:190px">Left after approved orders</th><th style="width:90px"></th></tr></thead><tbody>` +
+  $('#ingTable').innerHTML = `<thead><tr><th>Ingredient</th><th style="width:100px">Unit</th><th style="width:140px">In stock</th><th style="width:190px">Left after paid orders</th><th style="width:90px"></th></tr></thead><tbody>` +
     state.ingredients.map((i, idx) => {
       const left = state.remaining[i.id];
       const leftTxt = left === undefined ? '' : fmtNum(left) + ' ' + esc(i.unit);
@@ -327,6 +365,276 @@ $('#pwForm').addEventListener('submit', async (e) => {
     toast('Password changed');
   } catch (ex) { $('#pwErr').textContent = ex.message; }
 });
+
+// ---------- sales ----------
+// Dates are plain YYYY-MM-DD strings (Philippine calendar days from the server).
+const DAY_MS = 86400000;
+const toD = (s) => new Date(s + 'T00:00:00Z');
+const fromD = (d) => d.toISOString().slice(0, 10);
+const addDays = (s, n) => fromD(new Date(toD(s).getTime() + n * DAY_MS));
+const daysBetween = (a, b) => Math.round((toD(b) - toD(a)) / DAY_MS);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayLabel = (s, long) => toD(s).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short', day: 'numeric', ...(long ? { weekday: 'long' } : {}) });
+const daysInMonth = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); // m is 0-based
+const money0 = (n) => currency + Math.round(n).toLocaleString();
+
+let sales = null;
+let salesRange = 14;
+
+async function loadSales() {
+  sales = await api('/api/admin/sales');
+  currency = sales.currency;
+  $$('#pastForm .cur').forEach((e) => { e.textContent = currency; });
+  // Daily totals: site orders plus past sales spread evenly over their dates.
+  const daily = {};
+  const add = (day, amount, count) => { const d = (daily[day] ||= { amount: 0, count: 0 }); d.amount += amount; d.count += count; };
+  for (const o of sales.orders) add(o.day, o.total, 1);
+  for (const p of sales.pastSales) {
+    const n = daysBetween(p.from, p.to) + 1;
+    for (let i = 0; i < n; i++) add(addDays(p.from, i), p.amount / n, p.count / n);
+  }
+  sales.daily = daily;
+  sales.firstDay = Object.keys(daily).filter((d) => daily[d].amount > 0).sort()[0] || null;
+  renderSales(); renderProjection(); renderPast();
+}
+
+$('#rangeTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-range]');
+  if (!b) return;
+  salesRange = Number(b.dataset.range);
+  $$('#rangeTabs button').forEach((x) => x.classList.toggle('active', x === b));
+  renderSales();
+});
+
+function sumRange(from, to) {
+  let amount = 0, count = 0;
+  for (const [d, v] of Object.entries(sales.daily)) if (d >= from && d <= to) { amount += v.amount; count += v.count; }
+  return { amount, count };
+}
+
+function renderSales() {
+  const to = sales.today, from = addDays(to, -(salesRange - 1));
+  const prevTo = addDays(from, -1), prevFrom = addDays(prevTo, -(salesRange - 1));
+  const cur = sumRange(from, to), prev = sumRange(prevFrom, prevTo);
+  const days = Array.from({ length: salesRange }, (_, i) => addDays(from, i));
+  const best = days.reduce((b, d) => ((sales.daily[d]?.amount || 0) > (sales.daily[b]?.amount || 0) ? d : b), days[0]);
+  const bestAmt = sales.daily[best]?.amount || 0;
+  const change = prev.amount > 0 ? ((cur.amount - prev.amount) / prev.amount) * 100 : null;
+  const count = Math.round(cur.count);
+  $('#salesStats').innerHTML = `
+    <div class="stat big"><span>Total sales</span><b>${money(cur.amount.toFixed(2))}</b>
+      <small>${esc(dayLabel(from))}${salesRange === 365 ? ', ' + from.slice(0, 4) : ''} to ${esc(dayLabel(to))}${salesRange === 365 ? ', ' + to.slice(0, 4) : ''}${change === null ? '' : ` · ${change >= 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(0)}% from the ${salesRange} days before`}</small></div>
+    <div class="stat"><span>Sales</span><b>${count}</b></div>
+    <div class="stat"><span>Average sale</span><b>${count ? money0(cur.amount / cur.count) : '-'}</b></div>
+    <div class="stat"><span>Best day</span><b>${bestAmt ? money0(bestAmt) : '-'}</b><small>${bestAmt ? esc(dayLabel(best)) : 'No sales yet'}</small></div>`;
+
+  if (salesRange === 365) {
+    // 12 months: one column per month, ending with this month.
+    const [ty, tm] = sales.today.split('-').map(Number);
+    const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(ty, tm - 1 - 11 + i, 1)); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; });
+    const rows = months.map(({ y, m }) => {
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+      return { label: `${MONTHS[m]} ${String(y).slice(2)}`, tip: `${MONTHS[m]} ${y}`, parts: [sumRange(key + '-01', key + '-31').amount] };
+    });
+    $('#salesChartTitle').textContent = 'Sales by month';
+    $('#salesChart').innerHTML = '';
+    columnChart($('#salesChart'), rows, ['actual']);
+  } else {
+    $('#salesChartTitle').textContent = 'Sales by day';
+    lineChart($('#salesChart'), days.map((d) => ({ x: d, y: sales.daily[d]?.amount || 0, n: Math.round(sales.daily[d]?.count || 0) })));
+  }
+
+  // What sold, from site orders in the range.
+  const items = {};
+  for (const o of sales.orders) if (o.day >= from && o.day <= to) for (const i of o.items) {
+    const t = (items[i.name] ||= { qty: 0, amount: 0 }); t.qty += i.qty; t.amount += i.price;
+  }
+  const list = Object.entries(items).sort((a, b) => b[1].amount - a[1].amount);
+  $('#topItems').innerHTML = list.length
+    ? `<thead><tr><th>Item</th><th class="num">Pieces</th><th class="num">Sales</th></tr></thead><tbody>${list.map(([n, t]) => `<tr><td>${esc(n)}</td><td class="num">${t.qty}</td><td class="num">${money(t.amount)}</td></tr>`).join('')}</tbody>`
+    : '<tbody><tr><td class="muted">No orders on the site in these dates.</td></tr></tbody>';
+}
+
+// ---------- projection ----------
+// Run rate: average sales per day over the last 28 days (or since the first sale, if that is sooner).
+// Each future month = run rate × days in the month, grown by the monthly growth rate you set.
+const GROWTH_KEY = 'projGrowth';
+$('#projGrowth').value = localStorage.getItem(GROWTH_KEY) ?? 0;
+$('#projGrowth').addEventListener('input', () => { localStorage.setItem(GROWTH_KEY, $('#projGrowth').value); renderProjection(); });
+$('#projYear').addEventListener('change', renderProjection);
+
+function renderProjection() {
+  const today = sales.today;
+  const [ty, tm] = today.split('-').map(Number); // tm is 1-based
+  if (!$('#projYear').options.length) {
+    $('#projYear').innerHTML = [ty, ty + 1].map((y) => `<option value="${y}">${y}</option>`).join('');
+    $('#projYear').value = tm === 12 ? ty + 1 : ty;
+  }
+  const year = Number($('#projYear').value);
+  const g = Math.max(-50, Math.min(100, Number($('#projGrowth').value) || 0)) / 100;
+
+  if (!sales.firstDay) {
+    $('#projBasis').textContent = 'There are no sales yet. Add past sales below, or wait for paid orders, to see a projection.';
+    $('#projStats').innerHTML = ''; $('#projChart').innerHTML = ''; $('#projTable').innerHTML = '';
+    return;
+  }
+  const winFrom = [addDays(today, -27), sales.firstDay].sort()[1];
+  const winDays = daysBetween(winFrom, today) + 1;
+  const rate = sumRange(winFrom, today).amount / winDays;
+  $('#projBasis').textContent = `Based on ${money0(rate)} a day, the average from ${dayLabel(winFrom)} to ${dayLabel(today)} (${winDays} days)` +
+    `${g ? `, growing ${(g * 100).toFixed(0)}% each month` : ''}. Months already over show actual sales only.` +
+    (winDays < 28 ? ' With less than 4 weeks of sales, treat this as a rough guide.' : '');
+
+  const rows = [];
+  for (let m = 0; m < 12; m++) {
+    const key = `${year}-${String(m + 1).padStart(2, '0')}`;
+    const actual = sumRange(key + '-01', key + '-31').amount;
+    const k = (year - ty) * 12 + (m + 1 - tm); // months from now
+    let projected = 0;
+    if (k === 0) projected = rate * (daysInMonth(year, m) - Number(today.slice(8)));
+    else if (k > 0) projected = rate * daysInMonth(year, m) * Math.pow(1 + g, k);
+    rows.push({ label: MONTHS[m], tip: `${MONTHS[m]} ${year}`, parts: [actual, projected] });
+  }
+  const totA = rows.reduce((s, r) => s + r.parts[0], 0), totP = rows.reduce((s, r) => s + r.parts[1], 0);
+  $('#projStats').innerHTML = `
+    <div class="stat big"><span>${year} total, actual and projected</span><b>${money0(totA + totP)}</b></div>
+    <div class="stat"><span>Actual so far</span><b>${money0(totA)}</b></div>
+    <div class="stat"><span>Projected for the rest of ${year}</span><b>${money0(totP)}</b></div>
+    <div class="stat"><span>Average month</span><b>${money0((totA + totP) / 12)}</b></div>`;
+  $('#projChartTitle').textContent = `Sales by month, ${year}`;
+  $('#projChart').innerHTML = '';
+  columnChart($('#projChart'), rows, ['actual', 'projected']);
+  $('#projTable').innerHTML = `<thead><tr><th>Month</th><th class="num">Actual</th><th class="num">Projected</th><th class="num">Total</th></tr></thead><tbody>` +
+    rows.map((r) => `<tr><td>${r.tip}</td><td class="num">${r.parts[0] ? money0(r.parts[0]) : '-'}</td><td class="num">${r.parts[1] ? money0(r.parts[1]) : '-'}</td><td class="num">${money0(r.parts[0] + r.parts[1])}</td></tr>`).join('') +
+    `</tbody><tfoot><tr><th>Year</th><th class="num">${money0(totA)}</th><th class="num">${money0(totP)}</th><th class="num">${money0(totA + totP)}</th></tr></tfoot>`;
+}
+
+// ---------- past sales ----------
+function renderPast() {
+  const list = sales.pastSales;
+  $('#pastList').innerHTML = list.length
+    ? `<thead><tr><th>Dates</th><th class="num">Total</th><th class="num">Sales</th><th>Note</th><th></th></tr></thead><tbody>` +
+      list.map((p) => `<tr><td>${esc(dayLabel(p.from))}${p.to !== p.from ? ' to ' + esc(dayLabel(p.to)) : ''}, ${p.from.slice(0, 4)}</td><td class="num">${money(p.amount)}</td><td class="num">${p.count || '-'}</td><td>${esc(p.note)}</td><td style="width:90px"><button class="btn sm danger" data-delpast="${esc(p.id)}">Remove</button></td></tr>`).join('') + '</tbody>'
+    : '<tbody><tr><td class="muted">No past sales added.</td></tr></tbody>';
+}
+$('#pastForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api('/api/admin/past-sales', { method: 'POST', body: JSON.stringify({ from: f.from.value, to: f.to.value || f.from.value, amount: f.amount.value, count: f.count.value, note: f.note.value }) });
+    f.reset(); $('#pastErr').textContent = '';
+    await loadSales();
+    toast('Past sales added');
+  } catch (ex) { $('#pastErr').textContent = ex.message; }
+});
+$('#pastList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-delpast]');
+  if (!b || !confirm('Remove these past sales?')) return;
+  try { await api('/api/admin/past-sales/' + b.dataset.delpast, { method: 'DELETE' }); await loadSales(); toast('Removed'); }
+  catch (ex) { alert(ex.message); }
+});
+
+// ---------- charts (plain SVG) ----------
+const SVGNS = 'http://www.w3.org/2000/svg';
+function niceMax(v) {
+  if (v <= 0) return 1000;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const k of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (k * p >= v) return k * p;
+  return 10 * p;
+}
+const tick = (v) => (v >= 10000 ? currency + (v / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 }) + 'K' : currency + Math.round(v).toLocaleString());
+
+function frame(el, n) {
+  const W = Math.max(320, el.clientWidth || 640), H = 260;
+  const pad = { l: 58, r: 16, t: 14, b: 30 };
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img"></svg><div class="tip hidden"></div>`;
+  return { svg: el.querySelector('svg'), tipEl: el.querySelector('.tip'), W, H, pad, iw: W - pad.l - pad.r, ih: H - pad.t - pad.b };
+}
+function axes(f, max) {
+  let g = '';
+  for (let i = 0; i <= 4; i++) {
+    const v = (max / 4) * i, y = f.pad.t + f.ih - (v / max) * f.ih;
+    g += `<line class="grid" x1="${f.pad.l}" x2="${f.W - f.pad.r}" y1="${y}" y2="${y}"/><text class="ax" x="${f.pad.l - 8}" y="${y + 4}" text-anchor="end">${tick(v)}</text>`;
+  }
+  return g;
+}
+function showTip(f, x, y, html) {
+  f.tipEl.innerHTML = html; f.tipEl.classList.remove('hidden');
+  const r = f.svg.getBoundingClientRect(), sx = r.width / f.W;
+  const left = Math.min(Math.max(x * sx - f.tipEl.offsetWidth / 2, 0), r.width - f.tipEl.offsetWidth);
+  f.tipEl.style.left = left + 'px'; f.tipEl.style.top = Math.max(0, y * sx - f.tipEl.offsetHeight - 12) + 'px';
+}
+
+function lineChart(el, pts) {
+  const f = frame(el, pts.length);
+  const max = niceMax(Math.max(...pts.map((p) => p.y)));
+  const X = (i) => f.pad.l + (pts.length === 1 ? f.iw / 2 : (i / (pts.length - 1)) * f.iw);
+  const Y = (v) => f.pad.t + f.ih - (v / max) * f.ih;
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+  const area = `${path}L${X(pts.length - 1)},${Y(0)}L${X(0)},${Y(0)}Z`;
+  const every = Math.ceil(pts.length / 6);
+  const xl = pts.map((p, i) => (i % every === 0 || i === pts.length - 1) && !(i !== pts.length - 1 && pts.length - 1 - i < every / 2)
+    ? `<text class="ax" x="${X(i)}" y="${f.H - 8}" text-anchor="middle">${esc(dayLabel(p.x))}</text>` : '').join('');
+  const last = pts[pts.length - 1];
+  f.svg.innerHTML = axes(f, max) + `<path class="area" d="${area}"/><path class="line" d="${path}"/>${xl}` +
+    `<circle class="end" cx="${X(pts.length - 1)}" cy="${Y(last.y)}" r="4.5"/>` +
+    `<line class="cross hidden" y1="${f.pad.t}" y2="${f.pad.t + f.ih}"/><circle class="hov hidden" r="5"/>`;
+  f.svg.setAttribute('aria-label', `Sales by day, ${pts.length} days. The table and totals above give the figures.`);
+  const cross = f.svg.querySelector('.cross'), hov = f.svg.querySelector('.hov');
+  const move = (ev) => {
+    const r = f.svg.getBoundingClientRect();
+    const x = ((ev.clientX - r.left) / r.width) * f.W;
+    const i = Math.max(0, Math.min(pts.length - 1, Math.round(((x - f.pad.l) / f.iw) * (pts.length - 1))));
+    const p = pts[i];
+    cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.classList.remove('hidden');
+    hov.setAttribute('cx', X(i)); hov.setAttribute('cy', Y(p.y)); hov.classList.remove('hidden');
+    showTip(f, X(i), Y(p.y), `<span>${esc(dayLabel(p.x, true))}</span><b>${p.y ? money(p.y.toFixed(2)) : 'Nothing sold'}</b>${p.n ? `<span>${p.n} sale${p.n === 1 ? '' : 's'}</span>` : ''}`);
+  };
+  f.svg.addEventListener('pointermove', move);
+  f.svg.addEventListener('pointerdown', move);
+  f.svg.addEventListener('pointerleave', () => { cross.classList.add('hidden'); hov.classList.add('hidden'); f.tipEl.classList.add('hidden'); });
+}
+
+// rows: [{label, tip, parts: [actual, projected?]}]; parts stack from the baseline up.
+function columnChart(el, rows, kinds) {
+  const f = frame(el, rows.length);
+  const max = niceMax(Math.max(...rows.map((r) => r.parts.reduce((a, b) => a + b, 0))));
+  const band = f.iw / rows.length, bw = Math.min(24, band * 0.6);
+  const Y = (v) => f.pad.t + f.ih - (v / max) * f.ih;
+  let marks = '';
+  rows.forEach((r, i) => {
+    const cx = f.pad.l + band * i + band / 2;
+    let base = 0;
+    const segs = r.parts.map((v, k) => ({ v, k })).filter((s) => s.v > 0);
+    segs.forEach((s, j) => {
+      const y0 = Y(base), y1 = Y(base + s.v);
+      const top = j === segs.length - 1;
+      const gap = j > 0 ? 2 : 0; // surface gap between stacked parts
+      const h = Math.max(0, y0 - y1 - gap);
+      const x = cx - bw / 2, y = y1;
+      const rr = top ? Math.min(4, h) : 0;
+      // Rounded top on the last part only; square at the baseline.
+      marks += `<path class="col ${kinds[s.k]}" d="M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + bw - rr}Q${x + bw},${y} ${x + bw},${y + rr}V${y + h}Z"/>`;
+      base += s.v;
+    });
+    marks += `<text class="ax" x="${cx}" y="${f.H - 8}" text-anchor="middle">${esc(r.label)}</text>`;
+    marks += `<rect class="hit" data-i="${i}" x="${cx - band / 2}" y="${f.pad.t}" width="${band}" height="${f.ih}"/>`;
+  });
+  f.svg.innerHTML = `<defs><pattern id="hatch-${el.id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" class="hatch-bg"/><line x1="0" y1="0" x2="0" y2="6" class="hatch-line"/></pattern></defs>` +
+    axes(f, max) + marks;
+  f.svg.querySelectorAll('.col.projected').forEach((p) => p.setAttribute('fill', `url(#hatch-${el.id})`));
+  f.svg.setAttribute('aria-label', 'Sales by month. The table gives the figures.');
+  f.svg.addEventListener('pointermove', (ev) => {
+    const hit = ev.target.closest('.hit');
+    if (!hit) return;
+    const r = rows[hit.dataset.i], tot = r.parts.reduce((a, b) => a + b, 0);
+    const cx = f.pad.l + band * hit.dataset.i + band / 2;
+    showTip(f, cx, Y(tot), `<span>${esc(r.tip)}</span><b>${money0(tot)}</b>` +
+      (kinds.length > 1 ? `<span>Actual ${money0(r.parts[0])} · Projected ${money0(r.parts[1])}</span>` : ''));
+  });
+  f.svg.addEventListener('pointerleave', () => f.tipEl.classList.add('hidden'));
+}
+addEventListener('resize', () => { if (sales && !$('[data-panel=sales]').classList.contains('hidden')) { renderSales(); renderProjection(); } });
 
 // ---------- boot ----------
 fetch('/api/admin/me').then((r) => (r.ok ? showApp() : showLogin()));

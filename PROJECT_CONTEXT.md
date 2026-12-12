@@ -13,7 +13,14 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 - Shop: https://bakery-store-8ihd.onrender.com
 - Admin: https://bakery-store-8ihd.onrender.com/admin
 
-## Session state (2026-12-12)
+## Session state (2026-12-12, order tracking and sales)
+- Done: order statuses (Waiting for payment, Fully paid, Preparing, Ready for pickup, Out for delivery, Completed, Cancelled), an All tab and search in the admin Orders page. Status ids "unapproved", "approved", "rejected" and "completed" are kept from the first version.
+- Done: reference numbers (LN- plus 6 characters) on every order, shown on the confirmation, and a public tracking page at /track (status, steps, items, total only).
+- Done: Sales tab with range totals, a daily or monthly graph, what sold, a yearly projection (28-day daily average times days in each month, optional monthly growth) and a past sales list for totals from before the site.
+- Data version 5: on first start, existing orders get a reference number and a status history; the store record gains pastSales. No database table changes.
+- Pending (seller): add past sales from the old sales app so the projection has more history.
+
+## Session state (2026-12-12, hosting)
 - Done: menu with pack pricing, checkout (name, number, notes), Messenger screenshot step, admin approval queue, ingredient check, recipe and stock editor, online deploy.
 - Done: shop name "Love, Nam" with logo, GoTyme and GCash QR codes with a save button, stock loaded from the seller's count, chocolate merged into one "Dark chocolate" ingredient, graham crackers and marshmallows tracked in grams (7 g per piece).
 - Stock coverage at load: oatmeal 13 pcs (cornstarch), s'mores 25 pcs (all-purpose flour), brownies 0 pcs (no icing sugar), cheese rolls 46 pcs (cheese), donuts 6 pcs (cornstarch).

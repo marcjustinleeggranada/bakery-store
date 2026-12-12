@@ -116,6 +116,8 @@ $('#checkout').addEventListener('submit', async (e) => {
     if (!r.ok) throw new Error(data.error || 'The order didn\'t go through. Try again.');
     $('#shop').classList.add('hidden');
     $('#doneCode').textContent = data.code;
+    $('#doneRef').textContent = data.ref;
+    $('#doneTrack').href = '/track?ref=' + encodeURIComponent(data.ref);
     $('#done').classList.remove('hidden');
     window.scrollTo(0, 0);
   } catch (ex) {

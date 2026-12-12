@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Track your order</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="masthead">
+    <nav class="wrap">
+      <a class="logo" href="/"><img src="/img/logo-white.png" alt="Love, Nam" width="122" height="40"></a>
+      <div class="nav-right"><a class="nav-link" href="/">Back to the menu</a></div>
+    </nav>
+    <div class="wrap track-hero">
+      <h1>Track your order</h1>
+      <p>Enter the reference number you got when you placed your order.</p>
+    </div>
+  </header>
+
+  <main class="wrap track-main">
+    <form class="panel track-form" id="trackForm">
+      <label class="field"><span>Reference number</span>
+        <input name="ref" id="ref" placeholder="LN-7K3QXP" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      </label>
+      <button class="btn">Track order</button>
+    </form>
+    <div class="error" id="err" role="alert"></div>
+    <section class="panel hidden" id="result" aria-live="polite"></section>
+  </main>
+
+  <script src="/track.js"></script>
+</body>
+</html>

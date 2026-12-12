@@ -38,7 +38,7 @@ function randomPassword() {
 // Everything is in grams except eggs and boxes (pieces).
 // 1 egg yolk is counted as 1 egg (about 21 g of yolk).
 // Graham crackers and marshmallows are counted at about 7 g per piece.
-const DATA_VERSION = 4;
+const DATA_VERSION = 5;
 const PIECE_G = 7;
 
 // Starting stock is the seller's count from 2026-11-30.
@@ -141,6 +141,7 @@ function defaultData() {
     products: defaultProducts(),
     orders: [],
     nextOrderNo: 1001,
+    pastSales: [],
   };
 }
 
@@ -149,6 +150,43 @@ function linePrice(p, pieces) {
   if (pieces <= 0) return 0;
   return p.basePrice + Math.max(0, pieces - p.basePieces) * p.extraPrice;
 }
+
+// ---------- order statuses ----------
+// The ids "unapproved", "approved", "rejected" and "completed" come from the first version
+// of the site and are kept so older data still reads the same. The labels are what people see.
+const STATUSES = [
+  { id: 'unapproved', label: 'Waiting for payment' },
+  { id: 'approved', label: 'Fully paid' },
+  { id: 'preparing', label: 'Preparing' },
+  { id: 'ready', label: 'Ready for pickup' },
+  { id: 'delivering', label: 'Out for delivery' },
+  { id: 'completed', label: 'Completed' },
+  { id: 'rejected', label: 'Cancelled' },
+];
+const STATUS_IDS = STATUSES.map((s) => s.id);
+const statusLabel = (id) => STATUSES.find((s) => s.id === id)?.label || id;
+// Paid and not yet completed: these orders hold ingredients in the ingredient check.
+const ACTIVE = ['approved', 'preparing', 'ready', 'delivering'];
+// Orders that count as sales: fully paid or further along.
+const SOLD = [...ACTIVE, 'completed'];
+
+// Reference numbers customers use to track an order, e.g. LN-7K3QXP.
+// No 0, O, 1 or I, so they are easy to read out and type.
+const REF_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newRef() {
+  for (;;) {
+    const bytes = crypto.randomBytes(6);
+    const ref = 'LN-' + [...bytes].map((b) => REF_CHARS[b % REF_CHARS.length]).join('');
+    if (!db.orders.some((o) => o.ref === ref)) return ref;
+  }
+}
+function normRef(v) {
+  const s = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return s.length === 8 && s.startsWith('LN') ? s.slice(2) : s;
+}
+
+// Calendar day in the Philippines (YYYY-MM-DD) for an ISO time.
+const manilaDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
 
 // ---------- persistence ----------
 let db;
@@ -179,6 +217,22 @@ async function load() {
       db.version = DATA_VERSION;
       console.log('Loaded stock count, shop name and QR codes.');
     }
+    if (db.version === 4) {
+      // Order tracking: reference numbers, a status history, and a list for sales from before the site.
+      for (const o of db.orders) {
+        if (!o.history) {
+          o.history = [{ status: 'unapproved', at: o.createdAt }];
+          if (o.approvedAt) o.history.push({ status: 'approved', at: o.approvedAt });
+          if (o.completedAt) o.history.push({ status: 'completed', at: o.completedAt });
+          else if (o.status !== 'unapproved' && o.status !== 'approved') o.history.push({ status: o.status, at: o.createdAt });
+        }
+        if (o.status === 'completed') o.stockDeducted = true;
+      }
+      for (const o of db.orders) if (!o.ref) o.ref = newRef();
+      db.pastSales = db.pastSales || [];
+      db.version = DATA_VERSION;
+      console.log('Added reference numbers to existing orders.');
+    }
     if ((db.version || 1) < DATA_VERSION) {
       // Older placeholder menu: swap in the real menu and ingredient list, keep orders and settings.
       db.ingredients = defaultIngredients();
@@ -186,6 +240,7 @@ async function load() {
       db.version = DATA_VERSION;
       console.log('Updated menu, prices and recipes to the latest version.');
     }
+    db.pastSales = db.pastSales || [];
     // Replace the old page link with the new one unless the seller set her own.
     if (db.settings.messengerUrl === undefined || OLD_MESSENGER.includes(db.settings.messengerUrl)) db.settings.messengerUrl = DEFAULT_MESSENGER;
   } else {
@@ -212,6 +267,7 @@ function save() {
 const sessions = new Map(); // token -> expiry
 const SESSION_MS = 7 * 24 * 3600 * 1000;
 const loginAttempts = new Map(); // ip -> {count, until}
+const trackHits = new Map(); // ip -> {count, since}
 
 function getCookie(req, name) {
   const c = req.headers.cookie || '';
@@ -275,7 +331,7 @@ function orderNeeds(order) {
 function computeSufficiency() {
   const left = Object.fromEntries(db.ingredients.map((i) => [i.id, i.stock]));
   const result = {};
-  const approved = db.orders.filter((o) => o.status === 'approved').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const approved = db.orders.filter((o) => ACTIVE.includes(o.status)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   for (const o of approved) {
     const need = orderNeeds(o);
     const short = [];
@@ -328,11 +384,14 @@ async function api(req, res, url) {
       items.push({ productId: prod.id, name: prod.name, qty, price: linePrice(prod, qty), recipeSnapshot: prod.recipe, batchYield: prod.batchYield });
     }
     if (!items.length) return send(res, 400, { error: 'Your order is empty.' });
+    const now = new Date().toISOString();
     const order = {
       id: crypto.randomUUID(),
       code: 'ORD-' + db.nextOrderNo++,
-      createdAt: new Date().toISOString(),
+      ref: newRef(),
+      createdAt: now,
       status: 'unapproved',
+      history: [{ status: 'unapproved', at: now }],
       customer: { name, phone },
       items,
       total: items.reduce((s, i) => s + i.price, 0),
@@ -341,7 +400,26 @@ async function api(req, res, url) {
     };
     db.orders.push(order);
     await save();
-    return send(res, 201, { code: order.code, total: order.total });
+    return send(res, 201, { code: order.code, ref: order.ref, total: order.total });
+  }
+
+  // Customers look up an order with its reference number. Only the order's progress, items and
+  // total are shown: never the name, contact number or notes.
+  if (p === '/api/track' && m === 'GET') {
+    const ip = req.socket.remoteAddress;
+    const t = trackHits.get(ip) || { count: 0, since: Date.now() };
+    if (Date.now() - t.since > 10 * 60 * 1000) { t.count = 0; t.since = Date.now(); }
+    if (++t.count > 30) return send(res, 429, { error: 'Too many lookups. Try again in a few minutes.' });
+    trackHits.set(ip, t);
+    const want = normRef(url.searchParams.get('ref'));
+    const o = want.length === 6 && db.orders.find((x) => normRef(x.ref) === want);
+    if (!o) return send(res, 404, { error: "We couldn't find that reference number. Check it and try again." });
+    return send(res, 200, {
+      ref: o.ref, code: o.code, createdAt: o.createdAt, status: o.status, statusLabel: statusLabel(o.status),
+      items: o.items.map((i) => ({ name: i.name, qty: i.qty })), total: o.total, currency: db.settings.currency,
+      history: (o.history || []).map((h) => ({ status: h.status, label: statusLabel(h.status), at: h.at })),
+      statuses: STATUSES,
+    });
   }
 
   if (p === '/api/admin/login' && m === 'POST') {
@@ -375,7 +453,7 @@ async function api(req, res, url) {
     const { result, left } = computeSufficiency();
     const orders = [...db.orders].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map(({ items, ...o }) => ({ ...o, items: items.map(({ recipeSnapshot, ...i }) => i), check: result[o.id] || null }));
-    return send(res, 200, { orders, remaining: left, ingredients: db.ingredients, currency: db.settings.currency });
+    return send(res, 200, { orders, remaining: left, ingredients: db.ingredients, currency: db.settings.currency, statuses: STATUSES });
   }
 
   const sm = /^\/api\/admin\/orders\/([\w-]+)\/status$/.exec(p);
@@ -384,21 +462,55 @@ async function api(req, res, url) {
     if (!o) return send(res, 404, { error: 'Order not found' });
     const b = await readBody(req);
     const to = b.status;
-    const allowed = {
-      unapproved: ['approved', 'rejected'],
-      approved: ['unapproved', 'completed', 'rejected'],
-      rejected: ['unapproved'],
-      completed: [],
-    };
-    if (!allowed[o.status]?.includes(to)) return send(res, 400, { error: `Can't move an order from ${o.status} to ${to}.` });
-    if (to === 'completed') {
-      // Deduct ingredients from stock.
-      const need = orderNeeds(o);
+    if (!STATUS_IDS.includes(to)) return send(res, 400, { error: 'Unknown status.' });
+    if (to === o.status) return send(res, 200, { ok: true });
+    const now = new Date().toISOString();
+    const need = orderNeeds(o);
+    if (to === 'completed' && !o.stockDeducted) {
+      // Take the order's ingredients out of stock, once.
       for (const ing of db.ingredients) if (need[ing.id]) ing.stock = Math.max(0, +(ing.stock - need[ing.id]).toFixed(3));
-      o.completedAt = new Date().toISOString();
+      o.stockDeducted = true;
+      o.completedAt = now;
+    } else if (o.status === 'completed' && o.stockDeducted) {
+      // Moved back from completed: put the ingredients back.
+      for (const ing of db.ingredients) if (need[ing.id]) ing.stock = +(ing.stock + need[ing.id]).toFixed(3);
+      o.stockDeducted = false;
+      delete o.completedAt;
     }
-    if (to === 'approved') o.approvedAt = new Date().toISOString();
+    if (to === 'approved' && !o.approvedAt) o.approvedAt = now;
     o.status = to;
+    (o.history = o.history || []).push({ status: to, at: now });
+    await save();
+    return send(res, 200, { ok: true });
+  }
+
+  // Sales: every sold order as a day and an amount, plus sales the seller added from before the site.
+  if (p === '/api/admin/sales' && m === 'GET') {
+    const orders = db.orders.filter((o) => SOLD.includes(o.status)).map((o) => ({
+      day: manilaDay(o.createdAt), total: o.total, items: o.items.map((i) => ({ name: i.name, qty: i.qty, price: i.price })),
+    }));
+    return send(res, 200, { orders, pastSales: db.pastSales, currency: db.settings.currency, today: manilaDay(new Date().toISOString()) });
+  }
+
+  if (p === '/api/admin/past-sales' && m === 'POST') {
+    const b = await readBody(req);
+    const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) && !isNaN(Date.parse(v)) ? String(v) : null);
+    const from = day(b.from), to = day(b.to) || from;
+    if (!from || !to) return send(res, 400, { error: 'Enter the start date.' });
+    if (to < from) return send(res, 400, { error: 'The end date is before the start date.' });
+    if (!(Number(b.amount) > 0)) return send(res, 400, { error: 'Enter the total sales amount.' });
+    db.pastSales.push({
+      id: crypto.randomBytes(6).toString('hex'), from, to, amount: num(b.amount),
+      count: Math.floor(num(b.count)), note: str(b.note, 120),
+    });
+    db.pastSales.sort((a, b2) => a.from.localeCompare(b2.from));
+    await save();
+    return send(res, 201, { ok: true });
+  }
+
+  const pd = /^\/api\/admin\/past-sales\/(\w+)$/.exec(p);
+  if (pd && m === 'DELETE') {
+    db.pastSales = db.pastSales.filter((x) => x.id !== pd[1]);
     await save();
     return send(res, 200, { ok: true });
   }
@@ -509,6 +621,7 @@ const server = http.createServer(async (req, res) => {
     let rel = decodeURIComponent(url.pathname);
     if (rel === '/') rel = '/index.html';
     if (rel === '/admin' || rel === '/admin/') rel = '/admin.html';
+    if (rel === '/track' || rel === '/track/') rel = '/track.html';
     const f = safeJoin(PUBLIC_DIR, rel);
     return f ? serveFile(res, f) : send(res, 404, 'Not found');
   } catch (e) {
