@@ -44,9 +44,10 @@ Customers scan the QR code, place the order, then send their payment screenshot 
 
 ## Online (Render)
 
-`render.yaml` defines the web service and a free Postgres database. Pushes to `main` redeploy automatically.
+`render.yaml` defines the web service. The data lives in a free Supabase Postgres project (Singapore region). Pushes to `main` redeploy automatically.
 
-- `DATABASE_URL`: filled in from the database by `render.yaml`.
+- `DATABASE_URL`: the Supabase Session pooler connection string, set in the Render dashboard. Render cannot reach Supabase's direct connection address.
+- `PGSSL`: `require`, since Supabase only accepts encrypted connections.
 - `ADMIN_PASSWORD` (optional): starting admin password. Without it, the first start prints a random one in the Render logs.
 
-The free web service sleeps after 15 minutes idle, so the first visit after that takes 30 to 60 seconds. The free database expires 30 days after creation unless upgraded.
+The free web service sleeps after 15 minutes idle, so the first visit after that takes 30 to 60 seconds. A free Supabase project pauses after about a week with no database activity; resume it from the Supabase dashboard if that happens.
