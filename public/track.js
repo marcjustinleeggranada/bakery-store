@@ -11,7 +11,7 @@ function steps(o) {
 const label = (o, id) => o.statuses.find((s) => s.id === id)?.label || id;
 
 function render(o) {
-  const money = (n) => o.currency + Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const money = (n) => { const v = Number(n); return o.currency + v.toLocaleString(undefined, Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   const path = steps(o);
   const at = path.indexOf(o.status);
   const cancelled = o.status === 'rejected';
@@ -30,6 +30,7 @@ function render(o) {
       <div><dt>Order number</dt><dd>${esc(o.code)}</dd></div>
       <div><dt>Placed</dt><dd>${esc(when(o.createdAt))}</dd></div>
       <div><dt>Total</dt><dd>${esc(money(o.total))}</dd></div>
+      ${o.voucher ? `<div><dt>Voucher</dt><dd>${esc(o.voucher.code)}, ${esc(money(o.voucher.discount))} off</dd></div>` : ''}
     </dl>
     <ul class="order-items" style="margin-top:1rem">${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join('')}</ul>`;
   $('#result').classList.remove('hidden');

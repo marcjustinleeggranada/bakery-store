@@ -1,10 +1,12 @@
 const $ = (s) => document.querySelector(s);
 let shop = null;
 const cart = {}; // productId -> qty
+let voucher = null; // { code, percent } once a code is accepted
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const linePrice = (p, q) => (q > 0 ? p.basePrice + Math.max(0, q - p.basePieces) * p.extraPrice : 0);
-const money = (n) => shop.settings.currency + Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
+// Whole pesos show no decimals; anything with centavos shows two places (₱116.20).
+const money = (n) => { const v = Number(n); return shop.settings.currency + v.toLocaleString(undefined, Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 
 async function init() {
   shop = await fetch('/api/shop').then((r) => r.json());
@@ -68,21 +70,84 @@ $('#menu').addEventListener('click', (e) => {
   renderBag();
 });
 
-function bagTotal() {
+const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+function bagSubtotal() {
   return Object.entries(cart).reduce((s, [id, q]) => s + linePrice(shop.products.find((p) => p.id === id), q), 0);
 }
+// Same math as the server: the discount is rounded to the centavo and taken off the whole order.
+const bagDiscount = (sub) => (voucher ? round2(sub * voucher.percent / 100) : 0);
 
 function renderBag() {
   const lines = Object.entries(cart).map(([id, q]) => {
     const p = shop.products.find((x) => x.id === id);
     return `<div class="bag-line"><span><b>${q}</b>${esc(p.name)}</span><span>${money(linePrice(p, q))}</span></div>`;
   });
+  const sub = bagSubtotal(), off = bagDiscount(sub);
+  if (lines.length && off) {
+    lines.push(`<div class="bag-line"><span>Subtotal</span><span>${money(sub)}</span></div>`);
+    lines.push(`<div class="bag-line off"><span>${esc(voucher.code)} (${voucher.percent}% off)</span><span>−${money(off)}</span></div>`);
+  }
   $('#bagLines').innerHTML = lines.join('') || '<div class="bag-empty">Your order is empty. Add something from the menu.</div>';
-  const total = bagTotal();
+  $('#bagOff').textContent = voucher ? `${voucher.percent}% off with ${voucher.code}` : '';
+  const total = round2(sub - off);
   $('#bagTotal').textContent = money(total);
   $('#payAmount').textContent = money(total);
   $('#bagCount').textContent = Object.values(cart).reduce((a, b) => a + b, 0);
 }
+
+// ---------- voucher ----------
+function voucherMsg(text, kind) {
+  const el = $('#voucherMsg');
+  el.textContent = text;
+  el.className = 'voucher-msg ' + (kind || '');
+}
+
+// Checks the typed code with the server. Returns true when the code is fine or the box is empty.
+async function applyVoucher() {
+  const code = $('#voucher').value.trim();
+  if (!code) { voucher = null; voucherMsg(''); renderBag(); return true; }
+  if (voucher && voucher.code.toLowerCase() === code.toLowerCase()) return true;
+  try {
+    const r = await fetch('/api/voucher?code=' + encodeURIComponent(code));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "That voucher code isn't valid.");
+    voucher = d;
+    $('#voucher').value = d.code;
+    voucherMsg(`${d.code} applied: ${d.percent}% off your order.`, 'ok');
+    $('#voucherBtn').textContent = 'Remove';
+    renderBag();
+    return true;
+  } catch (ex) {
+    voucher = null;
+    voucherMsg(ex.message, 'bad');
+    renderBag();
+    return false;
+  }
+}
+
+$('#voucherBtn').addEventListener('click', () => {
+  if (voucher) {
+    voucher = null;
+    $('#voucher').value = '';
+    $('#voucherBtn').textContent = 'Apply';
+    voucherMsg('');
+    renderBag();
+    return;
+  }
+  applyVoucher();
+});
+$('#voucher').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); if (!voucher) applyVoucher(); }
+});
+$('#voucher').addEventListener('input', () => {
+  // Editing an accepted code takes it off until it is applied again.
+  if (voucher && $('#voucher').value.trim().toLowerCase() !== voucher.code.toLowerCase()) {
+    voucher = null;
+    $('#voucherBtn').textContent = 'Apply';
+    voucherMsg('');
+    renderBag();
+  }
+});
 
 document.querySelectorAll('input[name=paymentMethod]').forEach((r) => r.addEventListener('change', () => {
   const p = shop.settings.payment[r.value];
@@ -101,6 +166,12 @@ $('#checkout').addEventListener('submit', async (e) => {
   if (!Object.keys(cart).length) return err('Add at least one item from the menu.');
   if (!f.get('name')?.trim() || !f.get('phone')?.trim()) return err('Enter your name and contact number.');
   if (!f.get('paymentMethod')) return err('Choose how you paid: bank transfer or e-wallet.');
+  const typed = $('#voucher').value.trim();
+  if (typed && !voucher) {
+    // The code was typed but not applied, so the amount shown didn't include it yet.
+    if (!(await applyVoucher())) return err('Check the voucher code, or clear the box to order without one.');
+    return err(`Voucher applied. Your total is now ${money(round2(bagSubtotal() - bagDiscount(bagSubtotal())))}. Check that it matches what you paid, then place the order.`);
+  }
 
   $('#submitBtn').disabled = true;
   $('#submitBtn').textContent = 'Placing order…';
@@ -109,6 +180,7 @@ $('#checkout').addEventListener('submit', async (e) => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: f.get('name'), phone: f.get('phone'), notes: f.get('notes'), paymentMethod: f.get('paymentMethod'),
+        voucher: voucher ? voucher.code : '',
         items: Object.entries(cart).map(([productId, qty]) => ({ productId, qty })),
       }),
     });

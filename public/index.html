@@ -66,7 +66,16 @@
           </fieldset>
 
           <fieldset class="step">
-            <legend><i>3</i> Pay with the QR code</legend>
+            <legend><i>3</i> Voucher code</legend>
+            <div class="voucher-row">
+              <label class="field"><span>Have a voucher? <small>(optional)</small></span><input name="voucher" id="voucher" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+              <button class="btn sm quiet" type="button" id="voucherBtn">Apply</button>
+            </div>
+            <p class="voucher-msg" id="voucherMsg" aria-live="polite"></p>
+          </fieldset>
+
+          <fieldset class="step">
+            <legend><i>4</i> Pay with the QR code</legend>
             <div class="choice" role="radiogroup" aria-label="Payment method">
               <label><input type="radio" name="paymentMethod" value="bank"><span data-label="bank">Bank transfer</span></label>
               <label><input type="radio" name="paymentMethod" value="ewallet"><span data-label="ewallet">E-wallet</span></label>
@@ -94,7 +103,7 @@
       <aside class="panel bag" aria-label="Your order">
         <h2>Your order</h2>
         <div class="bag-lines" id="bagLines"></div>
-        <div class="bag-total"><span>Total</span><span id="bagTotal">₱0</span></div>
+        <div class="bag-total"><span>Total<small id="bagOff"></small></span><span id="bagTotal">₱0</span></div>
         <a href="#checkout" class="btn" style="width:100%">Checkout</a>
       </aside>
     </main>

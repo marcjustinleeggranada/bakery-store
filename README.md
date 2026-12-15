@@ -39,6 +39,12 @@ The Sales tab counts every order from Fully paid onward, by the day it was place
 - Projection for a chosen year: months already over show actual sales; the rest use the average sales per day from the last 28 days (or since the first sale), times the days in each month, with an optional growth rate per month.
 - Past sales: add totals from before the site (a date range, amount and number of sales). They are spread evenly over those dates and count in the totals, graphs and projection.
 
+## Voucher
+
+The shop has one permanent voucher, `ForNamOnly`, for 17% off the whole order. Customers type it in checkout step 3 (capital letters don't matter) and the order and payment amount update before they pay.
+The server checks the code again when the order is placed. The order keeps its subtotal, the voucher and the discount, and its total is the amount after the discount, so every sales figure counts what the customer paid.
+To change the code or the percent, edit `VOUCHERS` in `server.js`.
+
 ## Ingredient check
 
 Paid orders that are not completed yet (Fully paid, Preparing, Ready for pickup, Out for delivery) are checked oldest first against the stock on the Ingredients page.

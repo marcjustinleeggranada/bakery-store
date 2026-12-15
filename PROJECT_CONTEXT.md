@@ -13,6 +13,13 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 - Shop: https://bakery-store-8ihd.onrender.com
 - Admin: https://bakery-store-8ihd.onrender.com/admin
 
+## Session state (2026-12-15, voucher)
+- Done: one permanent voucher, ForNamOnly, 17% off the whole order. Customers enter it in step 3 of checkout; capital letters don't matter. The server checks the code again when the order is placed and rejects an unknown code.
+- Done: each voucher order stores subtotal (price before the discount), voucher (code, percent, discount) and total (what the customer pays). Each item keeps its list price and gets netPrice, its share after the discount; the last item takes any centavo rounding so the items add up to the total.
+- Sales use the discounted total everywhere: the Sales tab totals, graphs and projection, what sold (from netPrice), and a Voucher discounts figure when any order in the range used one. Order cards and the tracking page show the voucher and the amount taken off.
+- Database: the Supabase view validation_sales now passes netPrice as the item price when an order has one. Orders without a voucher read the same as before. No table changes; data version stays 5.
+- Older orders have no voucher fields and are read as full price.
+
 ## Session state (2026-12-12, order tracking and sales)
 - Done: order statuses (Waiting for payment, Fully paid, Preparing, Ready for pickup, Out for delivery, Completed, Cancelled), an All tab and search in the admin Orders page. Status ids "unapproved", "approved", "rejected" and "completed" are kept from the first version.
 - Done: reference numbers (LN- plus 6 characters) on every order, shown on the confirmation, and a public tracking page at /track (status, steps, items, total only).

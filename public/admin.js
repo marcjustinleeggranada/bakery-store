@@ -3,7 +3,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = (n) => Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
 let currency = '₱';
-const money = (n) => currency + fmtNum(n);
+const money = (n) => { const v = Number(n); return currency + (Number.isInteger(v) ? fmtNum(v) : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
 
 let state = { status: 'unapproved', orders: [], statuses: [], remaining: {}, ingredients: [], products: [], settings: null, search: '' };
 
@@ -152,6 +152,7 @@ function orderCard(o) {
       <ul class="order-items">${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join('')}</ul>
       <dl class="facts">
         ${fact('Total', `${money(o.total)} by ${esc(payLabel)}`)}
+        ${o.voucher ? fact('Voucher', `${esc(o.voucher.code)}, ${o.voucher.percent}% off: ${money(o.voucher.discount)} off ${money(o.subtotal)}`) : ''}
         ${fact('Contact number', esc(c.phone))}
         ${fact('Order number', esc(o.code))}
         ${fact('Reference', esc(o.ref))}
@@ -389,6 +390,10 @@ async function loadSales() {
   const daily = {};
   const add = (day, amount, count) => { const d = (daily[day] ||= { amount: 0, count: 0 }); d.amount += amount; d.count += count; };
   for (const o of sales.orders) add(o.day, o.total, 1);
+  // Voucher discounts by day, already taken out of the totals above.
+  const offs = {};
+  for (const o of sales.orders) if (o.discount) { const d = (offs[o.day] ||= { amount: 0, count: 0 }); d.amount += o.discount; d.count += 1; }
+  sales.discounts = offs;
   for (const p of sales.pastSales) {
     const n = daysBetween(p.from, p.to) + 1;
     for (let i = 0; i < n; i++) add(addDays(p.from, i), p.amount / n, p.count / n);
@@ -421,11 +426,14 @@ function renderSales() {
   const bestAmt = sales.daily[best]?.amount || 0;
   const change = prev.amount > 0 ? ((cur.amount - prev.amount) / prev.amount) * 100 : null;
   const count = Math.round(cur.count);
+  let off = 0, offCount = 0;
+  for (const [d, v] of Object.entries(sales.discounts)) if (d >= from && d <= to) { off += v.amount; offCount += v.count; }
   $('#salesStats').innerHTML = `
     <div class="stat big"><span>Total sales</span><b>${money(cur.amount.toFixed(2))}</b>
       <small>${esc(dayLabel(from))}${salesRange === 365 ? ', ' + from.slice(0, 4) : ''} to ${esc(dayLabel(to))}${salesRange === 365 ? ', ' + to.slice(0, 4) : ''}${change === null ? '' : ` · ${change >= 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(0)}% from the ${salesRange} days before`}</small></div>
     <div class="stat"><span>Sales</span><b>${count}</b></div>
     <div class="stat"><span>Average sale</span><b>${count ? money0(cur.amount / cur.count) : '-'}</b></div>
+    ${offCount ? `<div class="stat"><span>Voucher discounts</span><b>${money(off.toFixed(2))}</b><small>${offCount} order${offCount === 1 ? '' : 's'}, already taken out of total sales</small></div>` : ''}
     <div class="stat"><span>Best day</span><b>${bestAmt ? money0(bestAmt) : '-'}</b><small>${bestAmt ? esc(dayLabel(best)) : 'No sales yet'}</small></div>`;
 
   if (salesRange === 365) {
@@ -447,7 +455,7 @@ function renderSales() {
   // What sold, from site orders in the range.
   const items = {};
   for (const o of sales.orders) if (o.day >= from && o.day <= to) for (const i of o.items) {
-    const t = (items[i.name] ||= { qty: 0, amount: 0 }); t.qty += i.qty; t.amount += i.price;
+    const t = (items[i.name] ||= { qty: 0, amount: 0 }); t.qty += i.qty; t.amount += i.amount ?? i.price;
   }
   const list = Object.entries(items).sort((a, b) => b[1].amount - a[1].amount);
   $('#topItems').innerHTML = list.length

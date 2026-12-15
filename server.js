@@ -185,6 +185,32 @@ function normRef(v) {
   return s.length === 8 && s.startsWith('LN') ? s.slice(2) : s;
 }
 
+// ---------- vouchers ----------
+// Codes are checked without regard to capital letters, so "fornamonly" works too.
+// The discount comes off the whole order and is stored on the order, so every sales figure
+// uses what the customer actually paid.
+const VOUCHERS = [{ code: 'ForNamOnly', percent: 17 }];
+const findVoucher = (v) => {
+  const want = String(v || '').trim().toLowerCase();
+  return want ? VOUCHERS.find((x) => x.code.toLowerCase() === want) || null : null;
+};
+const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+// Applies a voucher to an order's items. Each item gets a netPrice (its share after the
+// discount) so per-item sales add up to the order total; the last item takes any rounding.
+function applyVoucher(items, voucher) {
+  const subtotal = items.reduce((s, i) => s + i.price, 0);
+  if (!voucher) return { subtotal, total: subtotal, voucher: null };
+  const discount = round2(subtotal * voucher.percent / 100);
+  const total = round2(subtotal - discount);
+  let left = total;
+  items.forEach((i, n) => {
+    i.netPrice = n === items.length - 1 ? round2(left) : round2(i.price * (1 - voucher.percent / 100));
+    left -= i.netPrice;
+  });
+  return { subtotal, total, voucher: { code: voucher.code, percent: voucher.percent, discount } };
+}
+
 // Calendar day in the Philippines (YYYY-MM-DD) for an ISO time.
 const manilaDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
 
@@ -268,6 +294,15 @@ const sessions = new Map(); // token -> expiry
 const SESSION_MS = 7 * 24 * 3600 * 1000;
 const loginAttempts = new Map(); // ip -> {count, until}
 const trackHits = new Map(); // ip -> {count, since}
+const voucherHits = new Map(); // ip -> {count, since}
+
+// Allows `max` requests per IP every 10 minutes.
+function tooMany(map, ip, max) {
+  const t = map.get(ip) || { count: 0, since: Date.now() };
+  if (Date.now() - t.since > 10 * 60 * 1000) { t.count = 0; t.since = Date.now(); }
+  map.set(ip, t);
+  return ++t.count > max;
+}
 
 function getCookie(req, name) {
   const c = req.headers.cookie || '';
@@ -369,6 +404,14 @@ async function api(req, res, url) {
     });
   }
 
+  // Checks a voucher code at checkout. The order itself is checked again when it is placed.
+  if (p === '/api/voucher' && m === 'GET') {
+    if (tooMany(voucherHits, req.socket.remoteAddress, 30)) return send(res, 429, { error: 'Too many tries. Try again in a few minutes.' });
+    const v = findVoucher(url.searchParams.get('code'));
+    if (!v) return send(res, 404, { error: "That voucher code isn't valid." });
+    return send(res, 200, { code: v.code, percent: v.percent });
+  }
+
   if (p === '/api/orders' && m === 'POST') {
     const b = await readBody(req);
     const name = str(b.name, 100), phone = str(b.phone, 40);
@@ -384,6 +427,10 @@ async function api(req, res, url) {
       items.push({ productId: prod.id, name: prod.name, qty, price: linePrice(prod, qty), recipeSnapshot: prod.recipe, batchYield: prod.batchYield });
     }
     if (!items.length) return send(res, 400, { error: 'Your order is empty.' });
+    const code = str(b.voucher, 40);
+    const voucher = findVoucher(code);
+    if (code && !voucher) return send(res, 400, { error: "That voucher code isn't valid. Remove it or check the spelling." });
+    const priced = applyVoucher(items, voucher);
     const now = new Date().toISOString();
     const order = {
       id: crypto.randomUUID(),
@@ -394,29 +441,28 @@ async function api(req, res, url) {
       history: [{ status: 'unapproved', at: now }],
       customer: { name, phone },
       items,
-      total: items.reduce((s, i) => s + i.price, 0),
+      subtotal: priced.subtotal,
+      ...(priced.voucher ? { voucher: priced.voucher } : {}),
+      total: priced.total,
       notes: str(b.notes, 1000),
       paymentMethod: b.paymentMethod,
     };
     db.orders.push(order);
     await save();
-    return send(res, 201, { code: order.code, ref: order.ref, total: order.total });
+    return send(res, 201, { code: order.code, ref: order.ref, total: order.total, subtotal: order.subtotal, voucher: order.voucher || null });
   }
 
   // Customers look up an order with its reference number. Only the order's progress, items and
   // total are shown: never the name, contact number or notes.
   if (p === '/api/track' && m === 'GET') {
-    const ip = req.socket.remoteAddress;
-    const t = trackHits.get(ip) || { count: 0, since: Date.now() };
-    if (Date.now() - t.since > 10 * 60 * 1000) { t.count = 0; t.since = Date.now(); }
-    if (++t.count > 30) return send(res, 429, { error: 'Too many lookups. Try again in a few minutes.' });
-    trackHits.set(ip, t);
+    if (tooMany(trackHits, req.socket.remoteAddress, 30)) return send(res, 429, { error: 'Too many lookups. Try again in a few minutes.' });
     const want = normRef(url.searchParams.get('ref'));
     const o = want.length === 6 && db.orders.find((x) => normRef(x.ref) === want);
     if (!o) return send(res, 404, { error: "We couldn't find that reference number. Check it and try again." });
     return send(res, 200, {
       ref: o.ref, code: o.code, createdAt: o.createdAt, status: o.status, statusLabel: statusLabel(o.status),
       items: o.items.map((i) => ({ name: i.name, qty: i.qty })), total: o.total, currency: db.settings.currency,
+      subtotal: o.subtotal ?? o.total, voucher: o.voucher ? { code: o.voucher.code, percent: o.voucher.percent, discount: o.voucher.discount } : null,
       history: (o.history || []).map((h) => ({ status: h.status, label: statusLabel(h.status), at: h.at })),
       statuses: STATUSES,
     });
@@ -487,7 +533,8 @@ async function api(req, res, url) {
   // Sales: every sold order as a day and an amount, plus sales the seller added from before the site.
   if (p === '/api/admin/sales' && m === 'GET') {
     const orders = db.orders.filter((o) => SOLD.includes(o.status)).map((o) => ({
-      day: manilaDay(o.createdAt), total: o.total, items: o.items.map((i) => ({ name: i.name, qty: i.qty, price: i.price })),
+      day: manilaDay(o.createdAt), total: o.total, discount: o.voucher?.discount || 0,
+      items: o.items.map((i) => ({ name: i.name, qty: i.qty, price: i.price, amount: i.netPrice ?? i.price })),
     }));
     return send(res, 200, { orders, pastSales: db.pastSales, currency: db.settings.currency, today: manilaDay(new Date().toISOString()) });
   }
