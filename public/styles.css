@@ -378,3 +378,7 @@ table.data tfoot th { color: var(--grape); font-size: var(--t-sm); border-top: 1
 .done-ref { color: var(--grape) !important; }
 .done-ref strong { letter-spacing: .04em; }
 .foot-links { display: flex; gap: 1.25rem; }
+
+/* Unsaved menu changes: stays at the bottom of the screen until saved. */
+.save-bar { position: sticky; bottom: 1rem; margin-top: 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 1rem; border-radius: var(--r-md); background: var(--grape, #3b2a4a); color: var(--white, #fff); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
+.save-bar.hidden { display: none; }

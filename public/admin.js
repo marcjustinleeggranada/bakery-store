@@ -15,9 +15,11 @@ function toast(msg) {
 }
 
 async function api(url, opts = {}) {
-  const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  let r;
+  try { r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } }); }
+  catch { throw new Error("Couldn't reach the shop. Check your internet connection and try again. Nothing was lost on this page."); }
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401 && !url.endsWith('/login')) { showLogin(); throw new Error('Please log in again.'); }
+  if (r.status === 401 && !url.endsWith('/login')) { keepMenuDraft(); showLogin(); throw new Error('Please log in again. Your menu changes are kept and come back after you log in.'); }
   if (!r.ok) throw new Error(data.error || 'Request failed');
   return data;
 }
@@ -215,9 +217,11 @@ $('#orders').addEventListener('change', async (e) => {
 // ---------- catalog (ingredients, products, settings) ----------
 async function loadCatalog() {
   const d = await api('/api/admin/catalog');
-  state.ingredients = d.ingredients; state.products = d.products; state.settings = d.settings;
+  state.ingredients = d.ingredients; state.settings = d.settings;
+  if (!menuDirty) state.products = d.products;
   currency = d.settings.currency;
-  renderIngredients(); renderProducts(); renderSettings();
+  renderIngredients(); renderSettings();
+  if (!menuDirty) { renderProducts(); restoreMenuDraft(); }
 }
 
 function renderIngredients() {
@@ -263,6 +267,37 @@ $('#saveIng').addEventListener('click', async () => {
     toast('Ingredients saved');
   } catch (ex) { alert(ex.message); }
 });
+
+// Unsaved menu changes. A copy is kept in this browser so a failed save, a lost login or a
+// closed tab doesn't lose a product she was adding. It is offered back the next time the menu loads.
+const DRAFT_KEY = 'menuDraft';
+let menuDirty = false;
+function setDirty(on) {
+  menuDirty = on;
+  $('#prodDirty').classList.toggle('hidden', !on);
+  if (on) keepMenuDraft(); else localStorage.removeItem(DRAFT_KEY);
+}
+function keepMenuDraft() {
+  if (!menuDirty || !$('#prodList').children.length) return;
+  collectProducts();
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), products: state.products })); }
+  catch { /* photos can be too big for browser storage; the page itself still has them */ }
+}
+function restoreMenuDraft() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch {}
+  if (!d || !Array.isArray(d.products)) return;
+  if (Date.now() - d.at > 3 * 24 * 3600 * 1000) { localStorage.removeItem(DRAFT_KEY); return; }
+  const when = new Date(d.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  if (confirm(`You have menu changes from ${when} that were not saved. Put them back so you can save them?`)) {
+    state.products = d.products;
+    renderProducts();
+    setDirty(true);
+    $$('.admin-nav button[data-view=menu]')[0]?.click();
+    toast('Changes put back. Press Save menu to keep them.');
+  } else localStorage.removeItem(DRAFT_KEY);
+}
+addEventListener('beforeunload', (e) => { if (menuDirty) { keepMenuDraft(); e.preventDefault(); e.returnValue = ''; } });
 
 function renderProducts() {
   const opts = (sel) => state.ingredients.map((i) => `<option value="${esc(i.id)}" ${i.id === sel ? 'selected' : ''}>${esc(i.name)} (${esc(i.unit)})</option>`).join('');
@@ -315,34 +350,44 @@ $('#prodList').addEventListener('click', (e) => {
   const card = e.target.closest('article');
   if (!card) return;
   const p = () => state.products[card.dataset.idx];
-  if (e.target.closest('[data-addr]')) { collectProducts(); p().recipe.push({ ingredientId: state.ingredients[0]?.id, qty: 0 }); renderProducts(); }
-  else if (e.target.closest('[data-delr]')) { collectProducts(); p().recipe.splice(e.target.closest('[data-delr]').dataset.delr, 1); renderProducts(); }
+  if (e.target.closest('[data-addr]')) { collectProducts(); p().recipe.push({ ingredientId: state.ingredients[0]?.id, qty: 0 }); renderProducts(); setDirty(true); }
+  else if (e.target.closest('[data-delr]')) { collectProducts(); p().recipe.splice(e.target.closest('[data-delr]').dataset.delr, 1); renderProducts(); setDirty(true); }
   else if (e.target.closest('[data-delprod]')) {
     collectProducts();
-    if (confirm(`Remove "${p().name}" from the menu? (Tip: untick "Show on the shop" to just hide it.)`)) { state.products.splice(card.dataset.idx, 1); renderProducts(); }
+    if (confirm(`Remove "${p().name}" from the menu? (Tip: untick "Show on the shop" to just hide it.)`)) { state.products.splice(card.dataset.idx, 1); renderProducts(); setDirty(true); }
   }
 });
+$('#prodList').addEventListener('input', () => setDirty(true));
 $('#prodList').addEventListener('change', async (e) => {
+  setDirty(true);
   if (!e.target.matches('[data-img]')) return;
   const f = e.target.files[0];
-  if (f) { collectProducts(); state.products[e.target.closest('article').dataset.idx].image = await readPhoto(f); renderProducts(); }
+  if (f) { collectProducts(); state.products[e.target.closest('article').dataset.idx].image = await readPhoto(f); renderProducts(); setDirty(true); }
 });
 $('#addProd').addEventListener('click', () => {
   collectProducts();
   state.products.push({ id: '', name: '', available: false, image: '', basePieces: 4, basePrice: 0, extraPrice: 0, batchYield: 12, description: '', recipe: [] });
   renderProducts();
+  setDirty(true);
   const card = $$('#prodList > article').at(-1);
   card.scrollIntoView({ behavior: 'smooth', block: 'start' });
   $('[data-f=name]', card).focus({ preventScroll: true });
 });
-$('#saveProd').addEventListener('click', async () => {
+async function saveMenu() {
   collectProducts();
+  keepMenuDraft();
+  const btns = [$('#saveProd'), $('#saveProd2')];
+  btns.forEach((b) => { b.disabled = true; b.textContent = 'Saving…'; });
   try {
     await api('/api/admin/products', { method: 'PUT', body: JSON.stringify({ products: state.products }) });
+    setDirty(false);
     await loadCatalog(); await loadOrders();
     toast('Menu saved');
-  } catch (ex) { alert(ex.message); }
-});
+  } catch (ex) { alert('The menu was not saved. ' + ex.message); }
+  finally { btns.forEach((b) => { b.disabled = false; b.textContent = 'Save menu'; }); }
+}
+$('#saveProd').addEventListener('click', saveMenu);
+$('#saveProd2').addEventListener('click', saveMenu);
 
 // ---------- settings ----------
 const pendingQr = {};

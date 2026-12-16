@@ -299,6 +299,7 @@ async function load() {
   } else {
     db = defaultData();
   }
+  if (!db.sessionSecret) db.sessionSecret = crypto.randomBytes(32).toString('hex');
   if (!db.admin || process.argv.includes('--reset-password')) {
     const pw = process.env.ADMIN_PASSWORD || randomPassword();
     db.admin = hashPassword(pw);
@@ -317,8 +318,17 @@ function save() {
 }
 
 // ---------- sessions ----------
-const sessions = new Map(); // token -> expiry
+// Login cookies are signed, not kept in memory, so they survive the free host putting the
+// server to sleep and starting it again. A cookie is "expiry.signature"; the signature covers
+// the expiry and the current password hash, so changing the password logs out every device.
 const SESSION_MS = 7 * 24 * 3600 * 1000;
+function sessionSig(exp) {
+  return crypto.createHmac('sha256', db.sessionSecret).update(`${exp}.${db.admin.hash}`).digest('hex');
+}
+function newSessionCookie() {
+  const exp = Date.now() + SESSION_MS;
+  return `admin_session=${exp}.${sessionSig(exp)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`;
+}
 const loginAttempts = new Map(); // ip -> {count, until}
 const trackHits = new Map(); // ip -> {count, since}
 const voucherHits = new Map(); // ip -> {count, since}
@@ -337,10 +347,9 @@ function getCookie(req, name) {
   return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
 }
 function isAdmin(req) {
-  const t = getCookie(req, 'admin_session');
-  if (!t || !sessions.has(t)) return false;
-  if (sessions.get(t) < Date.now()) { sessions.delete(t); return false; }
-  return true;
+  const [exp, sig] = String(getCookie(req, 'admin_session') || '').split('.');
+  if (!/^\d+$/.test(exp || '') || !/^[a-f0-9]{64}$/.test(sig || '') || Number(exp) < Date.now()) return false;
+  return crypto.timingSafeEqual(Buffer.from(sig, 'hex'), Buffer.from(sessionSig(exp), 'hex'));
 }
 
 // ---------- helpers ----------
@@ -355,10 +364,14 @@ function readBody(req) {
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(Object.assign(new Error('Upload too large (max ~8 MB image).'), { status: 413 })); req.destroy(); return; }
+      if (size > MAX_BODY) {
+        if (!req.tooLarge) { req.tooLarge = true; reject(Object.assign(new Error('The photos are too large to save at once. Save after adding one or two photos, or use smaller photos.'), { status: 413 })); }
+        return;
+      }
       chunks.push(c);
     });
     req.on('end', () => {
+      if (req.tooLarge) return;
       try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
       catch { reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); }
     });
@@ -507,9 +520,7 @@ async function api(req, res, url) {
       return send(res, 401, { error: 'Wrong password.' });
     }
     loginAttempts.delete(ip);
-    const token = crypto.randomBytes(32).toString('hex');
-    sessions.set(token, Date.now() + SESSION_MS);
-    return send(res, 200, { ok: true }, { 'Set-Cookie': `admin_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}` });
+    return send(res, 200, { ok: true }, { 'Set-Cookie': newSessionCookie() });
   }
 
   // ---- admin only below ----
@@ -517,7 +528,6 @@ async function api(req, res, url) {
   if (!isAdmin(req)) return send(res, 401, { error: 'Not logged in' });
 
   if (p === '/api/admin/logout' && m === 'POST') {
-    sessions.delete(getCookie(req, 'admin_session'));
     return send(res, 200, { ok: true }, { 'Set-Cookie': 'admin_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
   }
   if (p === '/api/admin/me') return send(res, 200, { ok: true });
@@ -623,7 +633,9 @@ async function api(req, res, url) {
           .map((r) => ({ ingredientId: r.ingredientId, qty: num(r.qty) })),
       });
     }
-    const named = next.filter((x) => x.name);
+    const unnamed = next.findIndex((x) => !x.name);
+    if (unnamed >= 0) return send(res, 400, { error: `Product ${unnamed + 1} on the list has no name. Give it a name, or remove it, then save again.` });
+    const named = next;
     const free = named.find((x) => x.available && !(x.basePrice > 0));
     if (free) return send(res, 400, { error: `Set a pack price for ${free.name} before showing it on the shop.` });
     db.products = named;
@@ -659,7 +671,8 @@ async function api(req, res, url) {
     if (String(b.next || '').length < 8) return send(res, 400, { error: 'New password must be at least 8 characters.' });
     db.admin = hashPassword(String(b.next));
     await save();
-    return send(res, 200, { ok: true });
+    // Other devices are logged out; this one gets a fresh cookie.
+    return send(res, 200, { ok: true }, { 'Set-Cookie': newSessionCookie() });
   }
 
   return send(res, 404, { error: 'Not found' });

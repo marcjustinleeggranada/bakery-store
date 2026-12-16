@@ -13,6 +13,12 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 - Shop: https://bakery-store-8ihd.onrender.com
 - Admin: https://bakery-store-8ihd.onrender.com/admin
 
+## Session state (2026-12-16, menu saves that didn't go through)
+- Problem: the seller added a product and it did not save. Nothing new reached the database. Likely cause: admin logins were kept in server memory, and the free host puts the server to sleep after 15 minutes without visits and starts it again on the next visit (it restarted at 8:26 PM and 9:09 PM Manila time). After a restart her login was gone, Save menu got "Please log in again", and logging in reloaded the menu without her new product.
+- Fixed: login cookies are now signed (expiry plus a signature made with a secret kept in the store record, sessionSecret, and the current password hash), so a restart no longer logs her out. Changing the password still logs out other devices. Logins made before this change end once.
+- Fixed: the menu editor keeps unsaved changes in the browser and offers them back after a lost login, a reload or a closed tab. A bar at the bottom says when changes are not saved yet and has its own Save menu button. A failed save says "The menu was not saved" and why.
+- Fixed: a product with no name now gives an error instead of being dropped without a word; an upload that is too large gets a clear message instead of a cut connection; a lost connection says so.
+
 ## Session state (2026-12-16, brownie cookies and adding products)
 - Done: Brownie Cookies added from the seller's recipe costing app (base and crumb, 24 pieces a batch). Recipe for one batch: all-purpose flour 180 g, butter 120 g, dark chocolate 42.5 g, light brown sugar 125 g, white sugar 37.5 g, salt 2.5 g, baking soda 3 g, vanilla 1 g, oil 1.4 g (1.5 ml), egg 0.04 pcs (2 g of a 50 g egg).
 - Brownie Cookies start hidden with a pack of 6 and no price. The seller sets the pack and price under Menu and recipes, then ticks "Show on the shop".
