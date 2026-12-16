@@ -22,6 +22,22 @@ async function api(url, opts = {}) {
   return data;
 }
 const readFile = (f) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+// Product photos from a phone camera are several MB. Shrink them to at most 1200 px on the
+// longest side as a JPEG before upload, so the menu loads quickly. Falls back to the file as is.
+async function readPhoto(f) {
+  const raw = await readFile(f);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = raw; });
+    const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const out = c.toDataURL('image/jpeg', 0.85);
+    return out.length < raw.length ? out : raw;
+  } catch { return raw; }
+}
 
 // ---------- auth ----------
 function showLogin() { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#pw').focus(); }
@@ -253,7 +269,7 @@ function renderProducts() {
   $('#prodList').innerHTML = state.products.map((p, idx) => `
     <article class="panel prod" data-idx="${idx}">
       <div class="col">
-        <h3>${esc(p.name || 'New product')}</h3>
+        <h3>${esc(p.name || 'New product')}${p.available ? '' : ' <small class="muted" style="font-size:var(--t-sm)">(hidden from the shop)</small>'}</h3>
         <label class="field"><span>Name</span><input data-f="name" value="${esc(p.name)}"></label>
         <div class="three">
           <label class="field"><span>Pieces in a pack</span><input data-f="basePieces" type="number" min="1" step="1" value="${p.basePieces}"></label>
@@ -272,6 +288,7 @@ function renderProducts() {
       </div>
       <div class="recipe-box">
         <h4>Recipe for one batch</h4>
+        ${p.recipe.length ? '' : '<p class="muted" style="margin:0 0 .5rem;font-size:var(--t-xs)">No recipe yet. The ingredient check skips this product until you add one.</p>'}
         <label class="field yield"><span>One batch makes</span><span class="inline"><input data-f="batchYield" type="number" min="1" step="1" value="${p.batchYield}"> pieces</span></label>
         <table class="recipe">
           ${p.recipe.map((r, ri) => `<tr data-ri="${ri}">
@@ -308,7 +325,15 @@ $('#prodList').addEventListener('click', (e) => {
 $('#prodList').addEventListener('change', async (e) => {
   if (!e.target.matches('[data-img]')) return;
   const f = e.target.files[0];
-  if (f) { collectProducts(); state.products[e.target.closest('article').dataset.idx].image = await readFile(f); renderProducts(); }
+  if (f) { collectProducts(); state.products[e.target.closest('article').dataset.idx].image = await readPhoto(f); renderProducts(); }
+});
+$('#addProd').addEventListener('click', () => {
+  collectProducts();
+  state.products.push({ id: '', name: '', available: false, image: '', basePieces: 4, basePrice: 0, extraPrice: 0, batchYield: 12, description: '', recipe: [] });
+  renderProducts();
+  const card = $$('#prodList > article').at(-1);
+  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('[data-f=name]', card).focus({ preventScroll: true });
 });
 $('#saveProd').addEventListener('click', async () => {
   collectProducts();

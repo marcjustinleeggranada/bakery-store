@@ -13,6 +13,14 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 - Shop: https://bakery-store-8ihd.onrender.com
 - Admin: https://bakery-store-8ihd.onrender.com/admin
 
+## Session state (2026-12-16, brownie cookies and adding products)
+- Done: Brownie Cookies added from the seller's recipe costing app (base and crumb, 24 pieces a batch). Recipe for one batch: all-purpose flour 180 g, butter 120 g, dark chocolate 42.5 g, light brown sugar 125 g, white sugar 37.5 g, salt 2.5 g, baking soda 3 g, vanilla 1 g, oil 1.4 g (1.5 ml), egg 0.04 pcs (2 g of a 50 g egg).
+- Brownie Cookies start hidden with a pack of 6 and no price. The seller sets the pack and price under Menu and recipes, then ticks "Show on the shop".
+- Done: the Menu and recipes page has an Add product button, so the seller adds her own products (name, pack, price per extra piece, description, photo, recipe) without a code change. Products stay in the store record in the database, as before.
+- The server refuses to show a product on the shop with a pack price of 0. Product photos are shrunk in the browser to at most 1200 px (JPEG) before upload.
+- Data version 6: on first start, Brownie Cookies are added if no product with that id or name exists. Her other products, prices and orders are kept. No database table changes.
+- Pending (seller): set the Brownie Cookies pack and price, then show it on the shop.
+
 ## Session state (2026-12-15, voucher)
 - Done: one permanent voucher, ForNamOnly, 17% off the whole order. Customers enter it in step 3 of checkout; capital letters don't matter. The server checks the code again when the order is placed and rejects an unknown code.
 - Done: each voucher order stores subtotal (price before the discount), voucher (code, percent, discount) and total (what the customer pays). Each item keeps its list price and gets netPrice, its share after the discount; the last item takes any centavo rounding so the items add up to the total.

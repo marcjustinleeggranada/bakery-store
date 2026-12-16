@@ -21,6 +21,9 @@ window.bakeryArt = function (id, size = 100) {
       return s('<ellipse cx="50" cy="68" rx="40" ry="18" fill="#c98a4b"/><path d="M10 66c0-26 18-44 40-44s40 18 40 44z" fill="#ebb46e"/>' +
         '<path d="M22 46c8-8 20-12 28-12s20 4 28 12c-6 4-10 2-14 6-4-4-10-2-14 2-4-4-10-6-14-2-4-4-8-4-14-6z" fill="#ffd166"/>' +
         '<path d="M30 60c6 2 12 2 18 0M54 62c6 2 12 2 16 0" stroke="#c98a4b" stroke-width="2.5" stroke-linecap="round" fill="none"/>');
+    case 'brownie_cookies':
+      return s('<circle cx="50" cy="52" r="40" fill="#3b1d12"/><circle cx="50" cy="50" r="40" fill="#5c2f1d"/>' +
+        chips([[32, 34, 6], [60, 30, 5], [72, 52, 6], [44, 58, 5.5], [58, 70, 5], [30, 62, 4.5], [50, 42, 4]], '#d9a066'));
     case 'choco_donut':
       return donut(s);
     default:

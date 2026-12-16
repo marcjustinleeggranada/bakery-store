@@ -38,7 +38,7 @@ function randomPassword() {
 // Everything is in grams except eggs and boxes (pieces).
 // 1 egg yolk is counted as 1 egg (about 21 g of yolk).
 // Graham crackers and marshmallows are counted at about 7 g per piece.
-const DATA_VERSION = 5;
+const DATA_VERSION = 6;
 const PIECE_G = 7;
 
 // Starting stock is the seller's count from 2026-11-30.
@@ -118,6 +118,21 @@ function defaultProducts() {
   ];
 }
 
+// Brownie cookies, from the seller's recipe costing app (base + crumb, 24 pieces a batch).
+// Added hidden with no price: the seller sets the pack and price in Menu and recipes,
+// then ticks "Show on the shop". 2 g of egg is about 0.04 of a 50 g egg; 1.5 ml oil is about 1.4 g.
+function brownieCookies() {
+  const r = (obj) => Object.entries(obj).map(([ingredientId, qty]) => ({ ingredientId, qty }));
+  return {
+    id: 'brownie_cookies', name: 'Brownie Cookies', available: false, image: '',
+    basePieces: 6, basePrice: 0, extraPrice: 0, batchYield: 24,
+    description: 'Dark chocolate brownie cookies with a buttery brown sugar crumb.',
+    // base: flour 60, butter 62.5, chocolate 42.5, egg 2 g, light brown sugar 50, oil 1.5 ml, salt 1, white sugar 12.5, vanilla 1 ml
+    // crumb: flour 120, baking soda 3, butter 57.5, light brown sugar 75, salt 1.5, white sugar 25
+    recipe: r({ apf: 180, butter: 120, chocolate: 42.5, egg: 0.04, brown_sugar: 125, canola_oil: 1.4, salt: 2.5, white_sugar: 37.5, vanilla: 1, baking_soda: 3 }),
+  };
+}
+
 const DEFAULT_PAYMENT = {
   bank: { label: 'Bank transfer (GoTyme)', accountName: 'Nonette Grace Magbujos', qr: '/img/qr-gotyme.png' },
   ewallet: { label: 'E-wallet (GCash)', accountName: 'Nonette Grace Magbujos', qr: '/img/qr-gcash.png' },
@@ -138,7 +153,7 @@ function defaultData() {
     },
     admin: null,
     ingredients: defaultIngredients(),
-    products: defaultProducts(),
+    products: [...defaultProducts(), brownieCookies()],
     orders: [],
     nextOrderNo: 1001,
     pastSales: [],
@@ -240,7 +255,7 @@ async function load() {
         if (!pay.accountName) pay.accountName = def.accountName;
         if (['Bank transfer', 'E-wallet (GCash / Maya)'].includes(pay.label)) pay.label = def.label;
       }
-      db.version = DATA_VERSION;
+      db.version = 4;
       console.log('Loaded stock count, shop name and QR codes.');
     }
     if (db.version === 4) {
@@ -256,8 +271,20 @@ async function load() {
       }
       for (const o of db.orders) if (!o.ref) o.ref = newRef();
       db.pastSales = db.pastSales || [];
-      db.version = DATA_VERSION;
+      db.version = 5;
       console.log('Added reference numbers to existing orders.');
+    }
+    if (db.version === 5) {
+      // Brownie cookies, added hidden until the seller sets a price. Her other products,
+      // prices and orders stay as they are.
+      if (!db.products.some((p) => p.id === 'brownie_cookies' || /brownie cookie/i.test(p.name))) {
+        const ids = new Set(db.ingredients.map((i) => i.id));
+        const p = brownieCookies();
+        p.recipe = p.recipe.filter((r) => ids.has(r.ingredientId));
+        db.products.push(p);
+        console.log('Added Brownie Cookies (hidden until a price is set).');
+      }
+      db.version = DATA_VERSION;
     }
     if ((db.version || 1) < DATA_VERSION) {
       // Older placeholder menu: swap in the real menu and ingredient list, keep orders and settings.
@@ -596,7 +623,10 @@ async function api(req, res, url) {
           .map((r) => ({ ingredientId: r.ingredientId, qty: num(r.qty) })),
       });
     }
-    db.products = next.filter((x) => x.name);
+    const named = next.filter((x) => x.name);
+    const free = named.find((x) => x.available && !(x.basePrice > 0));
+    if (free) return send(res, 400, { error: `Set a pack price for ${free.name} before showing it on the shop.` });
+    db.products = named;
     await save();
     return send(res, 200, { ok: true });
   }

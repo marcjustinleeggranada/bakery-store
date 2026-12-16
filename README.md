@@ -1,6 +1,6 @@
 # Bakery ordering store
 
-Customers order cookies, brownies, cheese rolls and donuts, pay by bank or e-wallet QR (Quick Response) code, and send the payment screenshot on Messenger.
+Customers order cookies, brownies, brownie cookies, cheese rolls and donuts, pay by bank or e-wallet QR (Quick Response) code, and send the payment screenshot on Messenger.
 The seller logs in at `/admin` to confirm payments, move each order through its statuses, check whether ingredients cover each order, see sales and a yearly projection, and manage stock, menu and prices.
 Customers get a reference number with each order and can track it at `/track`.
 
@@ -58,6 +58,8 @@ Example: oats for one oatmeal batch (8 pieces) and three paid orders of 4 pieces
 
 1. Settings: the GoTyme (bank) and GCash (e-wallet) QR codes, account name, shop name and Messenger link are filled in. Replace a QR code there if it changes.
 2. Menu and recipes: prices, recipes and batch sizes are filled in. Prices are a pack (4 pieces for ₱140) plus a price per extra piece.
+   Press **Add product** to add a new item, fill in its name, pack, prices, description, photo and recipe, tick **Show on the shop**, then press **Save menu**. A product can't be shown with a pack price of 0. Untick **Show on the shop** to hide an item without losing it.
+   Brownie Cookies are added hidden with no price; set the pack and price there before showing them.
 3. Ingredients: stock is loaded from the 2026-11-30 count. Amounts are in grams except eggs and boxes (pieces). Graham crackers and marshmallows are counted at 7 g per piece in the s'mores recipe.
 
 ## How customers pay
