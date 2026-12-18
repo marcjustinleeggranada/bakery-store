@@ -10,11 +10,11 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 - Hosting: Render free web service and Postgres, Singapore region (`render.yaml`)
 
 ## Live site
-- Shop: https://bakery-store-8ihd.onrender.com
-- Admin: https://bakery-store-8ihd.onrender.com/admin
+- Shop and admin addresses: see the bakery-store service in the Render dashboard (kept out of this public repo)
 
 ## Session state (2026-12-18, README)
 - README now opens with a short client-facing summary (what the site does and its stack). The setup and seller sections below it are unchanged.
+- Live shop and admin addresses and the voucher code were taken out of this file and the README, since the repo is public. The code itself still sits in `server.js`.
 
 ## Session state (2026-12-16, menu saves that didn't go through)
 - Problem: the seller added a product and it did not save. Nothing new reached the database. Likely cause: admin logins were kept in server memory, and the free host puts the server to sleep after 15 minutes without visits and starts it again on the next visit (it restarted at 8:26 PM and 9:09 PM Manila time). After a restart her login was gone, Save menu got "Please log in again", and logging in reloaded the menu without her new product.
@@ -31,7 +31,7 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 - Pending (seller): set the Brownie Cookies pack and price, then show it on the shop.
 
 ## Session state (2026-12-15, voucher)
-- Done: one permanent voucher, ForNamOnly, 17% off the whole order. Customers enter it in step 3 of checkout; capital letters don't matter. The server checks the code again when the order is placed and rejects an unknown code.
+- Done: one permanent voucher (code in `VOUCHERS` in `server.js`), 17% off the whole order. Customers enter it in step 3 of checkout; capital letters don't matter. The server checks the code again when the order is placed and rejects an unknown code.
 - Done: each voucher order stores subtotal (price before the discount), voucher (code, percent, discount) and total (what the customer pays). Each item keeps its list price and gets netPrice, its share after the discount; the last item takes any centavo rounding so the items add up to the total.
 - Sales use the discounted total everywhere: the Sales tab totals, graphs and projection, what sold (from netPrice), and a Voucher discounts figure when any order in the range used one. Order cards and the tracking page show the voucher and the amount taken off.
 - Database: the Supabase view validation_sales now passes netPrice as the item price when an order has one. Orders without a voucher read the same as before. No table changes; data version stays 5.

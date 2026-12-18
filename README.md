@@ -51,7 +51,7 @@ The Sales tab counts every order from Fully paid onward, by the day it was place
 
 ## Voucher
 
-The shop has one permanent voucher, `ForNamOnly`, for 17% off the whole order. Customers type it in checkout step 3 (capital letters don't matter) and the order and payment amount update before they pay.
+The shop has one permanent voucher for 17% off the whole order. Customers type it in checkout step 3 (capital letters don't matter) and the order and payment amount update before they pay.
 The server checks the code again when the order is placed. The order keeps its subtotal, the voucher and the discount, and its total is the amount after the discount, so every sales figure counts what the customer paid.
 To change the code or the percent, edit `VOUCHERS` in `server.js`.
 
