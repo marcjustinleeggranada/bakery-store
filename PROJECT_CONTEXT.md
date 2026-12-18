@@ -12,6 +12,15 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 ## Live site
 - Shop and admin addresses: see the bakery-store service in the Render dashboard (kept out of this public repo)
 
+## Session state (2026-12-18, box pricing)
+- Changed (seller's request): every full pack now counts as another box at the pack price, and only the pieces that don't fill a box are charged per piece. Example: Oatmeal Cookies, boxes of 4 for ₱140 and ₱35 a piece: 9 pieces are 2 boxes + 1 pc = ₱315. Before, everything past the first box was charged per piece.
+- The server and the shop use the same math (`packSplit` and `linePrice` in server.js, `split` and `linePrice` in public/shop.js), so the shop total and the order total can't disagree.
+- A product with no price per piece (0) is sold in whole boxes only: the shop steps by boxes and the server refuses other amounts. The Sampler is set up this way now.
+- Shop menu: each product shows pack chips (Box, Per pc) that pick what + and − add, the line total, and the split ("2 boxes + 1 pc"). The bag shows the split too. The minimum order is still one box.
+- New order items store `pack` (size, boxes, extra); the admin order cards and the tracking page show the split. Older orders have no `pack`, keep their stored prices and totals, and show only the piece count.
+- Ingredient check is unchanged: it counts pieces, and the boxes ingredient is not in any recipe, so box stock is not deducted per order.
+- Menu editor: the per-piece field is now "Per piece, for leftovers", with an explanation on the page. No data version change, no database table changes.
+
 ## Session state (2026-12-18, README)
 - README now opens with a short client-facing summary (what the site does and its stack). The setup and seller sections below it are unchanged.
 - Live shop and admin addresses and the voucher code were taken out of this file and the README, since the repo is public. The code itself still sits in `server.js`.

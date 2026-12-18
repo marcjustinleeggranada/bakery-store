@@ -1,6 +1,8 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// "2 boxes + 1 pc" for an item's split into full boxes and leftover pieces.
+const packLabel = (k) => (k && k.boxes ? `${k.boxes} box${k.boxes === 1 ? '' : 'es'}${k.extra ? ` + ${k.extra} pc${k.extra === 1 ? '' : 's'}` : ''}` : '');
 const fmtNum = (n) => Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
 let currency = '₱';
 const money = (n) => { const v = Number(n); return currency + (Number.isInteger(v) ? fmtNum(v) : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
@@ -167,7 +169,7 @@ function orderCard(o) {
     <div class="status ${kind}" title="${title}" aria-label="${title}">${ICON[kind]}</div>
     <div>
       <div class="order-title"><h3>${esc(c.name)}</h3><span class="pill st-${esc(o.status)}">${esc(statusLabel(o.status))}</span><span class="when">Received ${esc(when)}</span></div>
-      <ul class="order-items">${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join('')}</ul>
+      <ul class="order-items">${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}${i.pack ? ` <small class="muted">(${packLabel(i.pack)})</small>` : ''}</li>`).join('')}</ul>
       <dl class="facts">
         ${fact('Total', `${money(o.total)} by ${esc(payLabel)}`)}
         ${o.voucher ? fact('Voucher', `${esc(o.voucher.code)}, ${o.voucher.percent}% off: ${money(o.voucher.discount)} off ${money(o.subtotal)}`) : ''}
@@ -309,7 +311,7 @@ function renderProducts() {
         <div class="three">
           <label class="field"><span>Pieces in a pack</span><input data-f="basePieces" type="number" min="1" step="1" value="${p.basePieces}"></label>
           <label class="field"><span>Pack price (${esc(currency)})</span><input data-f="basePrice" type="number" min="0" step="any" value="${p.basePrice}"></label>
-          <label class="field"><span>Each extra piece (${esc(currency)})</span><input data-f="extraPrice" type="number" min="0" step="any" value="${p.extraPrice}"></label>
+          <label class="field"><span>Per piece, for leftovers (${esc(currency)})</span><input data-f="extraPrice" type="number" min="0" step="any" value="${p.extraPrice}"></label>
         </div>
         <label class="field"><span>Description</span><textarea data-f="description" rows="2">${esc(p.description)}</textarea></label>
         <label class="check"><input type="checkbox" data-f="available" ${p.available ? 'checked' : ''}> Show on the shop</label>

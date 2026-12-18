@@ -1,5 +1,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// "2 boxes + 1 pc" for an item's split into full boxes and leftover pieces.
+const packLabel = (k) => (k && k.boxes ? `${k.boxes} box${k.boxes === 1 ? '' : 'es'}${k.extra ? ` + ${k.extra} pc${k.extra === 1 ? '' : 's'}` : ''}` : '');
 const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 // The usual path of an order. Step 4 shows "Out for delivery" when the seller used it.
@@ -32,7 +34,7 @@ function render(o) {
       <div><dt>Total</dt><dd>${esc(money(o.total))}</dd></div>
       ${o.voucher ? `<div><dt>Voucher</dt><dd>${esc(o.voucher.code)}, ${esc(money(o.voucher.discount))} off</dd></div>` : ''}
     </dl>
-    <ul class="order-items" style="margin-top:1rem">${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join('')}</ul>`;
+    <ul class="order-items" style="margin-top:1rem">${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}${i.pack ? ` <small class="muted">(${packLabel(i.pack)})</small>` : ''}</li>`).join('')}</ul>`;
   $('#result').classList.remove('hidden');
 }
 

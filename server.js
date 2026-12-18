@@ -32,7 +32,9 @@ function randomPassword() {
 }
 
 // ---------- default data ----------
-// Pricing: a product is sold as a base pack (e.g. 4 pcs for 140) plus a price per extra piece.
+// Pricing: a product is sold in boxes (a pack, e.g. 4 pcs for 140). Every full box costs the pack
+// price; pieces that don't fill a box cost the price per piece. With no price per piece (0), the
+// product is sold in whole boxes only.
 // Recipes are for ONE BATCH; batchYield = how many pieces one batch makes.
 // The ingredient check uses (amount ÷ batchYield) × pieces ordered.
 // Everything is in grams except eggs and boxes (pieces).
@@ -160,10 +162,18 @@ function defaultData() {
   };
 }
 
-// Price for a number of pieces: base pack price, plus each piece over the pack.
+// Splits a number of pieces into full boxes and leftover pieces, e.g. 9 with boxes of 4 is 2 + 1.
+function packSplit(p, pieces) {
+  const size = Math.max(1, p.basePieces || 1);
+  const boxes = Math.floor(pieces / size);
+  return { size, boxes, extra: pieces - boxes * size };
+}
+// Price for a number of pieces: the pack price for every full box, plus the price per piece
+// for the leftovers. 9 pieces with boxes of 4 for 140 and 35 a piece: 2 × 140 + 1 × 35 = 315.
 function linePrice(p, pieces) {
   if (pieces <= 0) return 0;
-  return p.basePrice + Math.max(0, pieces - p.basePieces) * p.extraPrice;
+  const { boxes, extra } = packSplit(p, pieces);
+  return round2(boxes * p.basePrice + extra * p.extraPrice);
 }
 
 // ---------- order statuses ----------
@@ -464,7 +474,9 @@ async function api(req, res, url) {
       if (!prod || !(qty > 0)) continue;
       if (qty < prod.basePieces) return send(res, 400, { error: `${prod.name} starts at ${prod.basePieces} pieces.` });
       if (qty > 200) return send(res, 400, { error: `For more than 200 ${prod.name}, message the seller.` });
-      items.push({ productId: prod.id, name: prod.name, qty, price: linePrice(prod, qty), recipeSnapshot: prod.recipe, batchYield: prod.batchYield });
+      const pack = packSplit(prod, qty);
+      if (pack.extra && !(prod.extraPrice > 0)) return send(res, 400, { error: `${prod.name} comes in boxes of ${pack.size}. Order ${pack.boxes * pack.size} or ${(pack.boxes + 1) * pack.size} pieces.` });
+      items.push({ productId: prod.id, name: prod.name, qty, pack, price: linePrice(prod, qty), recipeSnapshot: prod.recipe, batchYield: prod.batchYield });
     }
     if (!items.length) return send(res, 400, { error: 'Your order is empty.' });
     const code = str(b.voucher, 40);
@@ -501,7 +513,7 @@ async function api(req, res, url) {
     if (!o) return send(res, 404, { error: "We couldn't find that reference number. Check it and try again." });
     return send(res, 200, {
       ref: o.ref, code: o.code, createdAt: o.createdAt, status: o.status, statusLabel: statusLabel(o.status),
-      items: o.items.map((i) => ({ name: i.name, qty: i.qty })), total: o.total, currency: db.settings.currency,
+      items: o.items.map((i) => ({ name: i.name, qty: i.qty, ...(i.pack ? { pack: i.pack } : {}) })), total: o.total, currency: db.settings.currency,
       subtotal: o.subtotal ?? o.total, voucher: o.voucher ? { code: o.voucher.code, percent: o.voucher.percent, discount: o.voucher.discount } : null,
       history: (o.history || []).map((h) => ({ status: h.status, label: statusLabel(h.status), at: h.at })),
       statuses: STATUSES,

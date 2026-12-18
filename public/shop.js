@@ -1,10 +1,19 @@
 const $ = (s) => document.querySelector(s);
 let shop = null;
-const cart = {}; // productId -> qty
+const cart = {}; // productId -> qty in pieces
+const unit = {}; // productId -> 'box' or 'pc': what the + and − buttons add or take away
 let voucher = null; // { code, percent } once a code is accepted
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const linePrice = (p, q) => (q > 0 ? p.basePrice + Math.max(0, q - p.basePieces) * p.extraPrice : 0);
+// Same math as the server: every full box at the pack price, leftover pieces at the price per piece.
+const split = (p, q) => { const boxes = Math.floor(q / p.basePieces); return { boxes, extra: q - boxes * p.basePieces }; };
+const linePrice = (p, q) => { if (q <= 0) return 0; const { boxes, extra } = split(p, q); return round2(boxes * p.basePrice + extra * p.extraPrice); };
+// A product with no price per piece is sold in whole boxes only.
+const byPiece = (p) => p.extraPrice > 0;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// "2 boxes + 1 pc"
+const splitLabel = (p, q) => { const { boxes, extra } = split(p, q); return plural(boxes, 'box', 'boxes') + (extra ? ` + ${plural(extra, 'pc', 'pcs')}` : ''); };
+const MAX = 200;
 // Whole pesos show no decimals; anything with centavos shows two places (₱116.20).
 const money = (n) => { const v = Number(n); return shop.settings.currency + v.toLocaleString(undefined, Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 
@@ -30,40 +39,52 @@ function renderMenu() {
       <div>
         <h3>${esc(p.name)}</h3>
         <p class="desc">${esc(p.description)}</p>
-        <p class="per">${p.basePieces} pieces for ${money(p.basePrice)}, then ${money(p.extraPrice)} for each extra piece</p>
+        <div class="packs" role="group" aria-label="Add by"></div>
+        <p class="per">${byPiece(p)
+          ? `Every ${p.basePieces} pieces make a box at ${money(p.basePrice)}. Leftover pieces are ${money(p.extraPrice)} each.`
+          : `Sold in boxes of ${p.basePieces}.`}</p>
       </div>
       <div class="buy">
         <span class="price" data-price>${money(p.basePrice)}</span>
         <span class="ctl"></span>
+        <span class="split" data-split aria-live="polite"></span>
       </div>
     </li>`).join('');
   shop.products.forEach(renderControl);
 }
 
-// Shows "Add" until the item is in the bag, then a − n + stepper.
+// Pack chips (Box, Per pc) pick what + and − add; the stepper counts pieces.
 function renderControl(p) {
   const li = document.querySelector(`.item[data-id="${CSS.escape(p.id)}"]`);
   const q = cart[p.id] || 0;
+  const u = byPiece(p) ? unit[p.id] || 'box' : 'box';
   li.classList.toggle('in-bag', q > 0);
+  const chip = (id, label, pcs, price) => `<button type="button" class="pack-chip" data-unit="${id}" aria-pressed="${u === id}"><b>${label}</b><span>${plural(pcs, 'pc', 'pcs')} · ${money(price)}</span></button>`;
+  li.querySelector('.packs').innerHTML = chip('box', 'Box', p.basePieces, p.basePrice) + (byPiece(p) ? chip('pc', 'Per pc', 1, p.extraPrice) : '');
   li.querySelector('[data-price]').textContent = money(q ? linePrice(p, q) : p.basePrice);
+  li.querySelector('[data-split]').textContent = q ? splitLabel(p, q) : '';
+  const step = u === 'box' ? p.basePieces : 1;
   li.querySelector('.ctl').innerHTML = q
-    ? `<span class="stepper"><button type="button" data-d="-1" aria-label="${q <= p.basePieces ? 'Remove ' + esc(p.name) : 'One less ' + esc(p.name)}">−</button><output aria-live="polite">${q} pcs</output><button type="button" data-d="1" aria-label="One more ${esc(p.name)}">+</button></span>`
-    : `<button type="button" class="btn sm add-btn" data-d="1">Add ${p.basePieces}</button>`;
+    ? `<span class="stepper"><button type="button" data-d="-1" aria-label="${q - step < p.basePieces ? 'Remove ' + esc(p.name) : (u === 'box' ? 'One box less ' : 'One less ') + esc(p.name)}">−</button><output aria-live="polite">${q} pcs</output><button type="button" data-d="1" aria-label="${u === 'box' ? 'One more box of ' : 'One more '}${esc(p.name)}" ${q + step > MAX ? 'disabled' : ''}>+</button></span>`
+    : `<button type="button" class="btn sm add-btn" data-d="1">Add a box of ${p.basePieces}</button>`;
 }
 
 $('#menu').addEventListener('click', (e) => {
+  const li = e.target.closest('.item');
+  if (!li) return;
+  const id = li.dataset.id;
+  const p = shop.products.find((x) => x.id === id);
+  const c = e.target.closest('button[data-unit]');
+  if (c) { unit[id] = c.dataset.unit; renderControl(p); return; }
   const b = e.target.closest('button[data-d]');
   if (!b) return;
-  const li = b.closest('.item');
-  const id = li.dataset.id;
   const wasAdd = b.classList.contains('add-btn');
-  const p = shop.products.find((x) => x.id === id);
-  const d = Number(b.dataset.d);
+  const step = byPiece(p) && unit[id] === 'pc' ? 1 : p.basePieces;
   let q = cart[id] || 0;
-  // Adding starts at the pack size; going below the pack size removes it.
-  q = q === 0 && d > 0 ? p.basePieces : q + d;
+  // Adding starts at one box; going below one box removes it.
+  q = q === 0 ? (Number(b.dataset.d) > 0 ? p.basePieces : 0) : q + Number(b.dataset.d) * step;
   if (q < p.basePieces) q = 0;
-  q = Math.min(200, q);
+  if (q > MAX) q = cart[id] || 0;
   if (q) cart[id] = q; else delete cart[id];
   renderControl(p);
   if (wasAdd) li.querySelector('.stepper button[data-d="1"]')?.focus({ preventScroll: true });
@@ -80,7 +101,7 @@ const bagDiscount = (sub) => (voucher ? round2(sub * voucher.percent / 100) : 0)
 function renderBag() {
   const lines = Object.entries(cart).map(([id, q]) => {
     const p = shop.products.find((x) => x.id === id);
-    return `<div class="bag-line"><span><b>${q}</b>${esc(p.name)}</span><span>${money(linePrice(p, q))}</span></div>`;
+    return `<div class="bag-line"><span><b>${q}</b>${esc(p.name)} <small class="muted">${splitLabel(p, q)}</small></span><span>${money(linePrice(p, q))}</span></div>`;
   });
   const sub = bagSubtotal(), off = bagDiscount(sub);
   if (lines.length && off) {

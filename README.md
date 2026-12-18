@@ -67,7 +67,7 @@ Example: oats for one oatmeal batch (8 pieces) and three paid orders of 4 pieces
 ## Seller setup
 
 1. Settings: the GoTyme (bank) and GCash (e-wallet) QR codes, account name, shop name and Messenger link are filled in. Replace a QR code there if it changes.
-2. Menu and recipes: prices, recipes and batch sizes are filled in. Prices are a pack (4 pieces for ₱140) plus a price per extra piece.
+2. Menu and recipes: prices, recipes and batch sizes are filled in. Prices are a pack (4 pieces for ₱140) and a price per piece. Every full pack counts as another box at the pack price, and leftover pieces are charged per piece, so 9 pieces are 2 boxes + 1 pc (₱315). A price per piece of 0 sells whole boxes only.
    Press **Add product** to add a new item, fill in its name, pack, prices, description, photo and recipe, tick **Show on the shop**, then press **Save menu**. A product can't be shown with a pack price of 0. Untick **Show on the shop** to hide an item without losing it.
    Brownie Cookies are added hidden with no price; set the pack and price there before showing them.
 3. Ingredients: stock is loaded from the 2026-11-30 count. Amounts are in grams except eggs and boxes (pieces). Graham crackers and marshmallows are counted at 7 g per piece in the s'mores recipe.
