@@ -12,6 +12,13 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 ## Live site
 - Shop and admin addresses: see the bakery-store service in the Render dashboard (kept out of this public repo)
 
+## Session state (2026-12-18, walk-in orders)
+- Added a Walk-in tab to the admin page, after Orders, for sales made in person. Each line has Box and Per pc chips, a stepper, an editable price (prefilled with the box price from `linePrice`) and the split with "N pcs from stock". Pieces short on ingredients are flagged on the line.
+- New endpoint POST /api/admin/walkin (admin only). Payment is cash, bank or ewallet. Status is completed ("Handed over now") or approved ("To prepare"). Hidden products can be sold too. When the price was changed, the order item keeps `listPrice` next to `price`.
+- Walk-in orders are normal orders with `source: 'walkin'`, customer name "Walk-in" unless one is typed, and no phone. They count in Sales, reserve ingredients while active, and show "Sold: Walk-in, in person" on the order card. Cash shows as `cash` in the `validation_sales` view.
+- Stock deduction moved into `takeStock(o, now)` in server.js, used by the status change and by completed walk-in sales, so both deduct the same way.
+- No data version change, no database table changes.
+
 ## Session state (2026-12-18, box pricing)
 - Changed (seller's request): every full pack now counts as another box at the pack price, and only the pieces that don't fill a box are charged per piece. Example: Oatmeal Cookies, boxes of 4 for ₱140 and ₱35 a piece: 9 pieces are 2 boxes + 1 pc = ₱315. Before, everything past the first box was charged per piece.
 - The server and the shop use the same math (`packSplit` and `linePrice` in server.js, `split` and `linePrice` in public/shop.js), so the shop total and the order total can't disagree.

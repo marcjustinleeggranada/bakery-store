@@ -66,6 +66,7 @@ $$('.admin-nav button[data-view]').forEach((b) => b.addEventListener('click', ()
   if (b.dataset.view === 'orders') loadOrders();
   if (b.dataset.view === 'inventory') loadOrders().then(renderIngredients);
   if (b.dataset.view === 'sales') loadSales();
+  if (b.dataset.view === 'walkin') loadOrders().then(renderWalkin);
 }));
 
 // ---------- orders ----------
@@ -162,7 +163,7 @@ function orderCard(o) {
   const title = { ok: ACTIVE.includes(o.status) ? 'Enough ingredients' : 'Completed', warn: 'Not enough ingredients', wait: 'Waiting for payment check', no: 'Cancelled' }[kind];
 
   const next = NEXT[o.status];
-  const payLabel = state.settings?.payment?.[o.paymentMethod]?.label || o.paymentMethod;
+  const payLabel = o.paymentMethod === 'cash' ? 'cash' : state.settings?.payment?.[o.paymentMethod]?.label || o.paymentMethod;
   const fact = (k, v) => (v ? `<div><dt>${k}</dt><dd>${v}</dd></div>` : '');
 
   return `<article class="order ${kind === 'warn' ? 'is-warn' : ''}">
@@ -173,6 +174,7 @@ function orderCard(o) {
       <dl class="facts">
         ${fact('Total', `${money(o.total)} by ${esc(payLabel)}`)}
         ${o.voucher ? fact('Voucher', `${esc(o.voucher.code)}, ${o.voucher.percent}% off: ${money(o.voucher.discount)} off ${money(o.subtotal)}`) : ''}
+        ${o.source === 'walkin' ? fact('Sold', 'Walk-in, in person') : ''}
         ${fact('Contact number', esc(c.phone))}
         ${fact('Order number', esc(o.code))}
         ${fact('Reference', esc(o.ref))}
@@ -221,8 +223,10 @@ async function loadCatalog() {
   const d = await api('/api/admin/catalog');
   state.ingredients = d.ingredients; state.settings = d.settings;
   if (!menuDirty) state.products = d.products;
+  // Walk-in sales use the saved menu, not unsaved changes in the menu editor.
+  state.saleProducts = d.products.filter((p) => p.name);
   currency = d.settings.currency;
-  renderIngredients(); renderSettings();
+  renderIngredients(); renderSettings(); renderWalkin();
   if (!menuDirty) { renderProducts(); restoreMenuDraft(); }
 }
 
@@ -715,6 +719,139 @@ function columnChart(el, rows, kinds) {
   f.svg.addEventListener('pointerleave', () => f.tipEl.classList.add('hidden'));
 }
 addEventListener('resize', () => { if (sales && !$('[data-panel=sales]').classList.contains('hidden')) { renderSales(); renderProjection(); } });
+
+// ---------- walk-in ----------
+// A sale to someone who buys in person. Lines are priced by boxes like the shop: every full box
+// at the pack price, leftover pieces at the price per piece. The price box starts at that amount
+// and can be changed for a discount; changing the pieces puts it back to the box price.
+const wi = { items: [], pay: 'cash', status: 'completed' };
+const wiProd = (id) => (state.saleProducts || []).find((p) => p.id === id);
+const wiSplit = (p, q) => { const boxes = Math.floor(q / p.basePieces); return { boxes, extra: q - boxes * p.basePieces }; };
+const wiList = (p, q) => { if (q <= 0) return 0; const k = wiSplit(p, q); return Math.round((k.boxes * p.basePrice + k.extra * p.extraPrice) * 100) / 100; };
+const wiLinePrice = (it) => (it.price === null ? wiList(wiProd(it.productId), it.qty) : Number(it.price) || 0);
+
+function renderWalkin() {
+  if (!state.settings) return;
+  const prods = state.saleProducts || [];
+  wi.items = wi.items.filter((it) => wiProd(it.productId));
+  const pays = [['cash', 'Cash'], ['bank', state.settings.payment.bank.label], ['ewallet', state.settings.payment.ewallet.label]];
+  $('#wiPay').innerHTML = pays.map(([id, label]) => `<button type="button" data-pay="${id}" class="${wi.pay === id ? 'active' : ''}" aria-pressed="${wi.pay === id}">${esc(label)}</button>`).join('');
+  const added = new Set(wi.items.map((it) => it.productId));
+  const left = prods.filter((p) => !added.has(p.id));
+  $('#wiAdd').innerHTML = `<option value="">Choose a product</option>` + left.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  $('#wiAdd').closest('.wi-add').classList.toggle('hidden', !left.length);
+
+  // Ingredients left after paid orders, minus what the lines above this one use.
+  const avail = { ...state.remaining };
+  $('#wiItems').innerHTML = wi.items.length ? wi.items.map((it, idx) => {
+    const p = wiProd(it.productId);
+    const byPc = p.extraPrice > 0;
+    const unit = byPc ? it.unit : 'box';
+    const k = wiSplit(p, it.qty);
+    const list = wiList(p, it.qty);
+    const short = [];
+    for (const r of p.recipe || []) {
+      const need = (r.qty / (p.batchYield || 1)) * it.qty;
+      const have = avail[r.ingredientId] ?? 0;
+      if (have + 1e-9 < need) {
+        const ing = state.ingredients.find((i) => i.id === r.ingredientId);
+        short.push(`${esc((ing?.name || r.ingredientId).toLowerCase())}: needs ${fmtNum(need)} ${esc(ing?.unit || '')}, ${fmtNum(Math.max(0, have))} ${esc(ing?.unit || '')} left`);
+      }
+      avail[r.ingredientId] = have - need;
+    }
+    const chip = (id, label, pcs, price) => `<button type="button" class="pack-chip" data-unit="${id}" aria-pressed="${unit === id}"><b>${label}</b><span>${pcs} pc${pcs === 1 ? '' : 's'} · ${money(price)}</span></button>`;
+    const step = unit === 'box' ? p.basePieces : 1;
+    const splitTxt = k.boxes ? `${k.boxes} box${k.boxes === 1 ? '' : 'es'}${k.extra ? ` + ${k.extra} pc${k.extra === 1 ? '' : 's'}` : ''}` : `${k.extra} pc${k.extra === 1 ? '' : 's'}`;
+    const edited = it.price !== null && Number(it.price) !== list;
+    return `<div class="wi-card" data-idx="${idx}">
+      <div class="wi-head"><h4>${esc(p.name)}</h4><button type="button" class="wi-x" data-remove aria-label="Remove ${esc(p.name)}">×</button></div>
+      <div class="packs">${chip('box', 'Box', p.basePieces, p.basePrice)}${byPc ? chip('pc', 'Per pc', 1, p.extraPrice) : ''}</div>
+      <div class="wi-row">
+        <span class="stepper"><button type="button" data-d="-1" aria-label="Fewer ${esc(p.name)}" ${it.qty - step < 1 ? 'disabled' : ''}>−</button><output aria-live="polite">${it.qty} pcs</output><button type="button" data-d="1" aria-label="More ${esc(p.name)}">+</button></span>
+        <label class="wi-price"><span class="cur">${esc(currency)}</span><input type="number" min="0" step="any" inputmode="decimal" data-price value="${it.price === null ? list : esc(it.price)}" aria-label="Price for ${esc(p.name)}"></label>
+      </div>
+      <p class="wi-meta"><b>${splitTxt}</b> · ${it.qty} pcs from stock${edited ? ` · box price ${money(list)} <button type="button" class="linkish" data-reset>Use box price</button>` : ''}</p>
+      ${!byPc && k.extra ? `<p class="short">${esc(p.name)} has no price per piece, so the ${k.extra} leftover piece${k.extra === 1 ? ' is' : 's are'} free unless you change the price.</p>` : ''}
+      ${short.length ? `<p class="short">Not enough ${short.join('; ')}</p>` : ''}
+    </div>`;
+  }).join('') : '<p class="muted wi-empty">No products yet. Add one below.</p>';
+  renderWalkinTotal();
+}
+function renderWalkinTotal() {
+  const total = wi.items.reduce((sum, it) => sum + wiLinePrice(it), 0);
+  $('#wiTotal').textContent = money(Math.round(total * 100) / 100);
+}
+
+$('#wiAdd').addEventListener('change', (e) => {
+  const p = wiProd(e.target.value);
+  if (!p) return;
+  wi.items.push({ productId: p.id, qty: p.basePieces, unit: 'box', price: null });
+  renderWalkin();
+});
+$('#wiItems').addEventListener('click', (e) => {
+  const card = e.target.closest('.wi-card');
+  if (!card) return;
+  const idx = Number(card.dataset.idx);
+  const it = wi.items[idx];
+  const p = wiProd(it.productId);
+  if (e.target.closest('[data-remove]')) { wi.items = wi.items.filter((x, n) => n !== idx); renderWalkin(); return; }
+  if (e.target.closest('[data-reset]')) { it.price = null; renderWalkin(); return; }
+  const c = e.target.closest('button[data-unit]');
+  if (c) { it.unit = c.dataset.unit; renderWalkin(); return; }
+  const b = e.target.closest('button[data-d]');
+  if (!b) return;
+  const step = p.extraPrice > 0 && it.unit === 'pc' ? 1 : p.basePieces;
+  const q = it.qty + Number(b.dataset.d) * step;
+  if (q < 1 || q > 500) return;
+  it.qty = q; it.price = null;
+  renderWalkin();
+  $(`#wiItems .wi-card[data-idx="${idx}"] button[data-d="${b.dataset.d}"]`)?.focus();
+});
+$('#wiItems').addEventListener('input', (e) => {
+  const inp = e.target.closest('input[data-price]');
+  if (!inp) return;
+  wi.items[Number(inp.closest('.wi-card').dataset.idx)].price = inp.value;
+  renderWalkinTotal();
+});
+// Shows the "box price" note once she leaves the price box.
+$('#wiItems').addEventListener('change', (e) => { if (e.target.closest('input[data-price]')) renderWalkin(); });
+$('#wiPay').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-pay]');
+  if (b) { wi.pay = b.dataset.pay; renderWalkin(); }
+});
+$('#wiStatus').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-status]');
+  if (!b) return;
+  wi.status = b.dataset.status;
+  $$('#wiStatus button').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b); });
+  $('#wiStatusHelp').textContent = wi.status === 'completed'
+    ? 'Saved as Completed. Its ingredients come out of stock now.'
+    : 'Saved as Fully paid, so it waits in Orders and holds its ingredients until you mark it completed.';
+});
+$('#walkin').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = (m) => { $('#wiErr').textContent = m; };
+  if (!wi.items.length) return err('Add at least one product.');
+  const bad = wi.items.find((it) => it.price !== null && (it.price === '' || !(Number(it.price) >= 0)));
+  if (bad) return err(`Enter a price for ${wiProd(bad.productId).name}, or press Use box price.`);
+  err('');
+  const btn = $('#wiSave');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const d = await api('/api/admin/walkin', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: $('#wiName').value, notes: $('#wiNotes').value, paymentMethod: wi.pay, status: wi.status,
+        items: wi.items.map((it) => ({ productId: it.productId, qty: it.qty, price: it.price === null ? null : Number(it.price) })),
+      }),
+    });
+    wi.items = [];
+    $('#wiName').value = ''; $('#wiNotes').value = '';
+    toast(`Saved ${d.code}, ${money(d.total)}`);
+    await Promise.all([loadOrders(), loadCatalog()]);
+  } catch (ex) { err(ex.message); }
+  finally { btn.disabled = false; btn.textContent = 'Save walk-in sale'; }
+});
 
 // ---------- boot ----------
 fetch('/api/admin/me').then((r) => (r.ok ? showApp() : showLogin()));

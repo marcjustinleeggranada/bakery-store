@@ -25,6 +25,7 @@
         <span class="logo" id="adminLogo">Dashboard</span>
         <nav class="admin-nav">
           <button data-view="orders" class="active">Orders</button>
+          <button data-view="walkin">Walk-in</button>
           <button data-view="sales">Sales</button>
           <button data-view="inventory">Ingredients</button>
           <button data-view="menu">Menu and recipes</button>
@@ -46,6 +47,40 @@
         </div>
         <div class="key" id="legend"></div>
         <div class="queue" id="orders"></div>
+      </section>
+
+      <!-- WALK-IN -->
+      <section data-panel="walkin" class="hidden">
+        <div class="page-head">
+          <div>
+            <h2>Walk-in order</h2>
+            <p class="muted">For customers who buy from you in person. Each product is priced by boxes like the shop, and you can change a line's price for a discount. The sale counts in Sales and in the ingredient check.</p>
+          </div>
+        </div>
+        <form class="panel walkin" id="walkin" novalidate>
+          <label class="field"><span>Walk-in name</span><input id="wiName" maxlength="100" placeholder="Who's this order for?" autocomplete="off"></label>
+          <div>
+            <h3 class="wi-label">Products</h3>
+            <div id="wiItems" class="wi-items"></div>
+            <label class="wi-add"><span>+ Add product</span><select id="wiAdd" aria-label="Add product"></select></label>
+          </div>
+          <div class="field"><span>Paid by</span>
+            <div class="seg wi-seg" id="wiPay" role="radiogroup" aria-label="Paid by"></div>
+          </div>
+          <div class="field"><span>Status</span>
+            <div class="seg wi-seg" id="wiStatus" role="radiogroup" aria-label="Status">
+              <button type="button" data-status="completed" class="active" aria-pressed="true">Handed over now</button>
+              <button type="button" data-status="approved" aria-pressed="false">To prepare</button>
+            </div>
+            <small id="wiStatusHelp">Saved as Completed. Its ingredients come out of stock now.</small>
+          </div>
+          <label class="field"><span>Notes <small>(optional)</small></span><input id="wiNotes" maxlength="1000" placeholder="For example: pickup tomorrow at 3 PM"></label>
+          <div class="wi-foot">
+            <div><span class="muted" style="font-size:var(--t-sm)">Total</span><strong id="wiTotal">₱0</strong></div>
+            <button class="btn" id="wiSave">Save walk-in sale</button>
+          </div>
+          <div class="error" id="wiErr" role="alert"></div>
+        </form>
       </section>
 
       <!-- SALES -->

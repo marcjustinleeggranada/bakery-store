@@ -6,6 +6,7 @@ An online ordering site built for a real home bakery in the Philippines. Custome
 
 - Shop with packs and per-piece prices, a checkout with a discount code, and order tracking that never shows customer details
 - Admin page to confirm payments and move orders through 7 statuses
+- Walk-in tab to record in-person sales (cash, bank or e-wallet) with the same box pricing, an editable price and the ingredient check
 - Ingredient check: paid orders reserve stock oldest first, and the page shows what is short and by how much
 - Sales totals, a daily sales graph and a yearly projection from the last 28 days of sales
 - Menu editor for products, photos, prices and recipes
@@ -71,6 +72,7 @@ Example: oats for one oatmeal batch (8 pieces) and three paid orders of 4 pieces
    Press **Add product** to add a new item, fill in its name, pack, prices, description, photo and recipe, tick **Show on the shop**, then press **Save menu**. A product can't be shown with a pack price of 0. Untick **Show on the shop** to hide an item without losing it.
    Brownie Cookies are added hidden with no price; set the pack and price there before showing them.
 3. Ingredients: stock is loaded from the 2026-11-30 count. Amounts are in grams except eggs and boxes (pieces). Graham crackers and marshmallows are counted at 7 g per piece in the s'mores recipe.
+4. Walk-in: record a sale made in person. Add products, step by box or by piece, change the price if you gave a discount, pick how they paid, then **Save walk-in sale**. **Handed over now** saves it as completed and takes the ingredients from stock right away. **To prepare** saves it as fully paid so it waits in Orders like a shop order.
 
 ## How customers pay
 

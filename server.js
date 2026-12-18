@@ -410,6 +410,14 @@ function orderNeeds(order) {
   return need;
 }
 
+// Takes an order's ingredients out of stock, once, when it is completed.
+function takeStock(o, now) {
+  const need = orderNeeds(o);
+  for (const ing of db.ingredients) if (need[ing.id]) ing.stock = Math.max(0, +(ing.stock - need[ing.id]).toFixed(3));
+  o.stockDeducted = true;
+  o.completedAt = now;
+}
+
 // Walk approved orders oldest-first, reserving ingredients from current stock.
 // An order that can't be fully covered gets a warning and does NOT reserve stock,
 // so a later, smaller order may still be possible.
@@ -562,10 +570,7 @@ async function api(req, res, url) {
     const now = new Date().toISOString();
     const need = orderNeeds(o);
     if (to === 'completed' && !o.stockDeducted) {
-      // Take the order's ingredients out of stock, once.
-      for (const ing of db.ingredients) if (need[ing.id]) ing.stock = Math.max(0, +(ing.stock - need[ing.id]).toFixed(3));
-      o.stockDeducted = true;
-      o.completedAt = now;
+      takeStock(o, now);
     } else if (o.status === 'completed' && o.stockDeducted) {
       // Moved back from completed: put the ingredients back.
       for (const ing of db.ingredients) if (need[ing.id]) ing.stock = +(ing.stock + need[ing.id]).toFixed(3);
@@ -577,6 +582,56 @@ async function api(req, res, url) {
     (o.history = o.history || []).push({ status: to, at: now });
     await save();
     return send(res, 200, { ok: true });
+  }
+
+  // Walk-in sale: a customer who buys in person. The seller picks the products and pieces;
+  // each line is priced by boxes like the shop, and she can change a line's price (a discount,
+  // a regular customer). Saved as an order, so it counts in sales and the ingredient check.
+  if (p === '/api/admin/walkin' && m === 'POST') {
+    const b = await readBody(req);
+    if (!['cash', 'bank', 'ewallet'].includes(b.paymentMethod)) return send(res, 400, { error: 'Choose how the customer paid.' });
+    const status = b.status === 'approved' ? 'approved' : 'completed';
+    const items = [];
+    for (const it of Array.isArray(b.items) ? b.items : []) {
+      const prod = db.products.find((x) => x.id === it.productId);
+      const qty = Math.floor(Number(it.qty));
+      if (!prod || !(qty > 0)) continue;
+      if (qty > 500) return send(res, 400, { error: `${prod.name}: enter 500 pieces or fewer.` });
+      const listPrice = linePrice(prod, qty);
+      const given = it.price === '' || it.price == null ? NaN : Number(it.price);
+      if (!isNaN(given) && (given < 0 || given > 1e6)) return send(res, 400, { error: `Check the price for ${prod.name}.` });
+      const price = isNaN(given) ? listPrice : round2(given);
+      items.push({
+        productId: prod.id, name: prod.name, qty, pack: packSplit(prod, qty), price,
+        ...(price !== listPrice ? { listPrice } : {}),
+        recipeSnapshot: prod.recipe, batchYield: prod.batchYield,
+      });
+    }
+    if (!items.length) return send(res, 400, { error: 'Add at least one product.' });
+    const total = round2(items.reduce((sum, i) => sum + i.price, 0));
+    const now = new Date().toISOString();
+    const history = [{ status: 'approved', at: now }];
+    if (status === 'completed') history.push({ status: 'completed', at: now });
+    const order = {
+      id: crypto.randomUUID(),
+      code: 'ORD-' + db.nextOrderNo++,
+      ref: newRef(),
+      createdAt: now,
+      source: 'walkin',
+      status,
+      history,
+      approvedAt: now,
+      customer: { name: str(b.name, 100) || 'Walk-in', phone: '' },
+      items,
+      subtotal: total,
+      total,
+      notes: str(b.notes, 1000),
+      paymentMethod: b.paymentMethod,
+    };
+    if (status === 'completed') takeStock(order, now);
+    db.orders.push(order);
+    await save();
+    return send(res, 201, { code: order.code, ref: order.ref, total, status });
   }
 
   // Sales: every sold order as a day and an amount, plus sales the seller added from before the site.
