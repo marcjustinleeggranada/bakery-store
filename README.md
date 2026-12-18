@@ -1,8 +1,18 @@
-# Bakery ordering store
+# Home Bakery Ordering Site
 
-Customers order cookies, brownies, brownie cookies, cheese rolls and donuts, pay by bank or e-wallet QR (Quick Response) code, and send the payment screenshot on Messenger.
-The seller logs in at `/admin` to confirm payments, move each order through its statuses, check whether ingredients cover each order, see sales and a yearly projection, and manage stock, menu and prices.
-Customers get a reference number with each order and can track it at `/track`.
+An online ordering site built for a real home bakery in the Philippines. Customers order cookies, brownies, cheese rolls and donuts, pay by bank or e-wallet QR (Quick Response) code, and track their order with a reference number. The seller runs the shop from one admin page.
+
+## What it does
+
+- Shop with packs and per-piece prices, a checkout with a discount code, and order tracking that never shows customer details
+- Admin page to confirm payments and move orders through 7 statuses
+- Ingredient check: paid orders reserve stock oldest first, and the page shows what is short and by how much
+- Sales totals, a daily sales graph and a yearly projection from the last 28 days of sales
+- Menu editor for products, photos, prices and recipes
+
+## Stack
+
+Node.js 22 with no framework, plain HTML, CSS (Cascading Style Sheets) and JavaScript, PostgreSQL on Supabase, hosted on Render.
 
 ## Run it
 

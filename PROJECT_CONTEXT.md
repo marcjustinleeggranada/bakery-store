@@ -13,6 +13,9 @@ Online ordering site for a home bakery. Customers order and pay by QR (Quick Res
 - Shop: https://bakery-store-8ihd.onrender.com
 - Admin: https://bakery-store-8ihd.onrender.com/admin
 
+## Session state (2026-12-18, README)
+- README now opens with a short client-facing summary (what the site does and its stack). The setup and seller sections below it are unchanged.
+
 ## Session state (2026-12-16, menu saves that didn't go through)
 - Problem: the seller added a product and it did not save. Nothing new reached the database. Likely cause: admin logins were kept in server memory, and the free host puts the server to sleep after 15 minutes without visits and starts it again on the next visit (it restarted at 8:26 PM and 9:09 PM Manila time). After a restart her login was gone, Save menu got "Please log in again", and logging in reloaded the menu without her new product.
 - Fixed: login cookies are now signed (expiry plus a signature made with a secret kept in the store record, sessionSecret, and the current password hash), so a restart no longer logs her out. Changing the password still logs out other devices. Logins made before this change end once.
